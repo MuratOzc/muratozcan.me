@@ -1,30 +1,34 @@
 import { DefaultLoadingManager } from 'three';
-import { onLangChange, t, type Localized } from '../content/i18n';
+import { onLangChange, t } from '../content/i18n';
+import { UI } from '../content/ui';
 
 /**
- * The loading screen.
+ * The loading screen: six job titles, one struck out as each stage of the build
+ * completes.
  *
- * Its markup is static in index.html, not created here — the bundle is ~680 kB
- * and the world is built synchronously the moment it parses, so an overlay
- * created from JS would first appear after the wait it exists to cover.
+ * Its markup is static in index.html, not created here: the world is built
+ * synchronously the moment the bundle parses, so an overlay created from JS
+ * would first appear after the wait it exists to cover.
  *
- * The build is one long synchronous run. `stage()` is therefore a coroutine
- * boundary: it paints the new label and hands control back to the browser
- * until that frame is painted, before the caller does the next chunk of work.
- * Without the yield the bar would jump straight from 0 to 100 on the frame
- * everything finished.
+ * `stage()` is a coroutine boundary. It finishes one stroke, sets the next one
+ * going and hands control back to the browser until that is painted. Strokes
+ * move by transform alone, so they keep going while the build blocks this thread.
  */
 
 const el = document.getElementById('loading') as HTMLDivElement;
-const barEl = document.getElementById('loading-bar') as HTMLDivElement;
-const fillEl = document.getElementById('loading-fill') as HTMLDivElement;
+const strokes = [...el.querySelectorAll<SVGElement>('.stroke')];
 const statusEl = document.getElementById('loading-status') as HTMLDivElement;
-const hintEl = document.getElementById('loading-hint') as HTMLDivElement;
+let struck = 0;
 
-let label: Localized | null = null;
-
+const onFailure = () => {
+  if (el.classList.contains('done')) return;
+  document.body.classList.add('failed');
+  statusEl.textContent = t(UI.loadingFailed);
+};
+addEventListener('error', onFailure);
+addEventListener('unhandledrejection', onFailure);
 onLangChange(() => {
-  if (label) statusEl.textContent = t(label);
+  if (document.body.classList.contains('failed')) onFailure();
 });
 
 function nextFrame(): Promise<void> {
@@ -32,20 +36,25 @@ function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 }
 
-export function setHint(text: Localized): void {
-  hintEl.textContent = t(text);
-  onLangChange(() => {
-    hintEl.textContent = t(text);
-  });
+function sweep(stroke: SVGElement, to: number, seconds: number, curve: string): void {
+  const from = getComputedStyle(stroke).transform;
+  stroke.style.animation = 'none';
+  stroke.style.transition = 'none';
+  stroke.style.transform = from === 'none' ? 'scaleX(0)' : from;
+  void stroke.getBoundingClientRect();
+  stroke.style.transition = `transform ${seconds}s ${curve}`;
+  stroke.style.transform = `scaleX(${to})`;
 }
 
-/** Show `text` at `progress` (0..1), then give the browser a chance to paint. */
-export async function stage(text: Localized, progress: number): Promise<void> {
-  label = text;
-  statusEl.textContent = t(text);
-  // The first real measurement retires the indeterminate sweep.
-  barEl.classList.remove('indeterminate');
-  fillEl.style.transform = `scaleX(${progress})`;
+function strike(): void {
+  const stroke = strokes[struck++];
+  if (stroke) sweep(stroke, 1, 0.22, 'ease-out');
+  const next = strokes[struck];
+  if (next) sweep(next, 0.6, 4, 'cubic-bezier(.1, .5, .3, 1)');
+}
+
+export async function stage(): Promise<void> {
+  strike();
   await nextFrame();
 }
 
@@ -56,49 +65,24 @@ export async function stage(text: Localized, progress: number): Promise<void> {
  * its own and which props/rack.ts joins by hand for its raw `Image` loads.
  * Times out rather than trapping the visitor behind one 404.
  */
-export async function waitForAssets(
-  text: Localized,
-  from: number,
-  to: number,
-  timeoutMs = 8000,
-): Promise<void> {
+export async function waitForAssets(timeoutMs = 8000): Promise<void> {
   let loaded = 0;
   let total = 0;
   DefaultLoadingManager.onProgress = (_url, l, tt) => {
     loaded = l;
     total = tt;
   };
-
-  label = text;
-  statusEl.textContent = t(text);
-
   const deadline = performance.now() + timeoutMs;
   // A single frame settles the case where everything was already cached and
   // the manager drained before this ran.
   await nextFrame();
-
-  while (total === 0 || loaded < total) {
-    if (performance.now() > deadline) break;
-    const ratio = total > 0 ? loaded / total : 0;
-    fillEl.style.transform = `scaleX(${from + (to - from) * ratio})`;
-    await nextFrame();
-  }
-
+  while ((total === 0 || loaded < total) && performance.now() < deadline) await nextFrame();
   DefaultLoadingManager.onProgress = () => {};
-  fillEl.style.transform = `scaleX(${to})`;
 }
 
-/** Fade out and remove. Safe to call twice. */
 export function done(): void {
   if (el.classList.contains('done')) return;
-  fillEl.style.transform = 'scaleX(1)';
+  document.body.classList.remove('failed');
   el.classList.add('done');
-  // The bar's own transform transition bubbles up to this element, so the
-  // handler has to name the property it is actually waiting on.
-  el.addEventListener('transitionend', (e) => {
-    if (e.target === el && e.propertyName === 'opacity') el.remove();
-  });
-  // transitionend does not fire if the element is already invisible (a
-  // background tab, say), so the removal cannot be left to depend on it.
-  setTimeout(() => el.remove(), 900);
+  setTimeout(() => el.remove(), 1300);
 }

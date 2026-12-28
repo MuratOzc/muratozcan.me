@@ -27,7 +27,7 @@ import {
   Vector3,
 } from 'three';
 import { HyperObject, type HyperMaterialOptions, type HyperWorld } from '../../engine';
-import { L } from '../../content/i18n';
+import { EASELS as EASELS_TEXT } from '../../content/landmarks';
 import { aimed, grained, lathe, merge, rod, trace, type Part, type Point } from '../geometry';
 import { placeOnGround, units, type Poi } from '../placement';
 
@@ -1203,11 +1203,7 @@ export function buildEasels(world: HyperWorld): { objects: HyperObject[]; poi: P
     objects: [buildStudio(world), ...EASELS.map((spec) => buildEasel(world, spec))],
     poi: {
       id: 'easels',
-      title: L('Art-ish Things, For Art’s Sake', 'Sanat için Sanatımsı Bi Şeyler'),
-      body: L(
-        'Digital images and video are another one of my hobbies. Some exist to give my absurdity a physical form, others to get the inside of my head out where it can be seen. Nothing I make is without a thought behind it — though some of them are not being understood at all. Perhaps that is on me for not explaining it well.',
-        'Dijital resimler ve videolar hobilerimden bir diğeri. Bazıları absürtlüğümü materyalleştirmek, bazıları ise kafamın içini dışarı dökebilmek için varoldu. Arkasında bir düşünce olmayan içeriğim yok, ancak bazılarını anlayan da yok. Belki de anlatamadığım içindir.',
-      ),
+      ...EASELS_TEXT,
       gv: groundGV(POLE),
       radius: units(9),
     },

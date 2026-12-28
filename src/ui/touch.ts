@@ -164,6 +164,7 @@ export function attachTouchControls(controls: Controls, canvas: HTMLElement): vo
       // the sprint pad is never that, however briefly it was down.
       if (
         !lookIsSprint &&
+        !e.defaultPrevented &&
         performance.now() - lookStart < TAP_MS &&
         lookDrift < TAP_SLOP
       ) {

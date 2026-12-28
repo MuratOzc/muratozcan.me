@@ -5,7 +5,12 @@ import {
   SRGBColorSpace,
   type Texture,
 } from 'three';
-import { onLangChange, t, upper, type Localized } from '../content/i18n';
+import { onLangChange, t, type Localized } from '../content/i18n';
+
+const SIGN_FONT = "Overpass, 'Highway Gothic', Arial, sans-serif";
+const SIGN_PROBE = '800 100px Overpass';
+/** Canvas text never waits for a web font: whatever paints with it before this settles gets the fallback. */
+export const SIGN_FONT_READY = document.fonts.load(SIGN_PROBE, 'aığ').catch(() => []);
 
 /**
  * A canvas texture that repaints itself when the language changes.
@@ -18,6 +23,7 @@ export function localizedCanvasTexture(
   width: number,
   height: number,
   paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  late?: Promise<unknown>,
 ): Texture {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -38,6 +44,7 @@ export function localizedCanvasTexture(
   };
   repaint();
   onLangChange(repaint);
+  if (late && !document.fonts.check(SIGN_PROBE)) void late.then(repaint);
   return tex;
 }
 
@@ -207,78 +214,62 @@ function fitToBox(
   }));
 }
 
+/** The context's font must already be the one `fit` was measured with. */
+function balanced(ctx: CanvasRenderingContext2D, text: string, fit: FittedText, width: number): string[] {
+  const widest = Math.max(...text.split(/\s+/).map((word) => ctx.measureText(word).width));
+  let room = width;
+  while (room - 8 >= widest && wrapToWidth(ctx, text, room - 8).length === fit.lines.length) room -= 8;
+  return wrapToWidth(ctx, text, room);
+}
+
 /**
- * An exhibition label: a number, a title, and a subtitle beneath.
+ * A station sign: the number down the left, the title and the joke beside it.
  *
- * Drawn as one texture rather than three planes because a low sign read at an
- * angle wants the whole layout to foreshorten together.
- *
- * Nothing here is laid out at a fixed size. The title shrinks and wraps to the
- * column beside the number, the subtitle block starts wherever the title
- * actually ended, and both are measured against real boxes — so copy can be
- * rewritten in either language without a sentence sliding off the board. Note
- * that Turkish runs roughly 15% longer than English for the same sentence,
- * which is exactly how the old fixed-size version came apart.
+ * Nothing is laid out at a fixed size. Title and joke are each fitted to a box,
+ * then the pair is centred against the number, so copy can be rewritten in
+ * either language without a sentence sliding off the board.
  */
 export function makeSignTexture(n: number, title: Localized, subtitle: Localized): Texture {
   return localizedCanvasTexture(1024, 384, (ctx, w, h) => {
-    ctx.fillStyle = '#efece3';
+    ctx.fillStyle = '#f4f3ee';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#c8c2b2';
-    ctx.fillRect(0, h - 10, w, 10);
 
-    const pad = 44;
-    const MONO = 'ui-monospace, Consolas, monospace';
-
-    ctx.textBaseline = 'top';
+    const PAD = 50;
+    const GAP = 26;
+    ctx.fillStyle = '#17305f';
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
 
-    // Station number, set large and light in its own column.
-    ctx.fillStyle = '#b3aa96';
-    ctx.font = `700 132px ${MONO}`;
-    ctx.letterSpacing = '0px';
-    const num = String(n).padStart(2, '0');
-    ctx.fillText(num, pad, 34);
-    const textLeft = pad + ctx.measureText(num).width + 40;
+    ctx.font = `800 ${n > 9 ? 264 : 330}px ${SIGN_FONT}`;
+    const num = String(n);
+    const numeral = ctx.measureText(num);
+    const numeralH = numeral.actualBoundingBoxAscent - numeral.actualBoundingBoxDescent;
+    ctx.fillText(num, PAD + numeral.actualBoundingBoxLeft, (h + numeralH) / 2);
 
-    // Title: beside the number, so its box is the remaining width.
-    const TITLE_TOP = 40;
-    ctx.letterSpacing = '4px';
+    const left = PAD + numeral.width + 44;
+    const width = w - left - PAD;
     const titleFit = fitToBox(
-      ctx,
-      // upper(), not toUpperCase(): Turkish dots its capitals differently.
-      upper(t(title)),
-      { width: w - textLeft - pad, height: 190 },
-      `600 SIZEpx ${MONO}`,
-      84,
-      44,
-      1.16,
+      ctx, t(title), { width, height: 176 }, `800 SIZEpx ${SIGN_FONT}`, 112, 44, 1,
     );
-    ctx.fillStyle = '#20262c';
-    titleFit.lines.forEach((l, i) => {
-      ctx.fillText(l, textLeft, TITLE_TOP + i * titleFit.lineHeight);
-    });
-
-    // Subtitle: full width, starting below wherever the title ended.
-    const subTop = Math.max(
-      178,
-      TITLE_TOP + titleFit.lines.length * titleFit.lineHeight + 26,
-    );
-    ctx.letterSpacing = '0px';
+    titleFit.lines = balanced(ctx, t(title), titleFit, width);
+    const titleH = titleFit.lines.length * titleFit.lineHeight;
     const subFit = fitToBox(
-      ctx,
-      t(subtitle),
-      { width: w - pad * 2, height: h - 26 - subTop },
-      `400 SIZEpx ${MONO}`,
-      46,
-      24,
-      1.34,
+      ctx, t(subtitle), { width, height: h - PAD * 1.6 - GAP - titleH },
+      `600 SIZEpx ${SIGN_FONT}`, 54, 28, 1.16,
     );
-    ctx.fillStyle = '#66707a';
-    subFit.lines.forEach((l, i) => {
-      ctx.fillText(l, pad, subTop + i * subFit.lineHeight);
-    });
-  });
+    subFit.lines = balanced(ctx, t(subtitle), subFit, width);
+    const subH = subFit.lines.length * subFit.lineHeight;
+
+    const top = (h - titleH - GAP - subH) / 2;
+    const draw = (fit: FittedText, weight: number, y: number) => {
+      ctx.font = `${weight} ${fit.size}px ${SIGN_FONT}`;
+      fit.lines.forEach((l, i) => {
+        ctx.fillText(l, left, y + i * fit.lineHeight + fit.lineHeight / 2 + fit.size * 0.35);
+      });
+    };
+    draw(titleFit, 800, top);
+    draw(subFit, 600, top + titleH + GAP);
+  }, SIGN_FONT_READY);
 }
 
 /** A localized single line of text, shrink-to-fit, repainted on language change. */

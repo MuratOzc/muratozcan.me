@@ -1,9 +1,8 @@
 import { HyperObject, type HyperWorld } from '../engine';
 import { pathYaw, placeAlongPath, units, type Poi } from './placement';
-import { buildAisle } from './props/aisle';
+import { LANTERNS, buildAisle } from './props/aisle';
 import { buildArch } from './props/arch';
 import { buildPortrait } from './props/portrait';
-import { buildScatter } from './props/scatter';
 
 /**
  * The skeleton of the world.
@@ -53,9 +52,12 @@ export function buildSkeleton(world: HyperWorld): Skeleton {
 
   // ------------------------------------------------------------- the aisle
   objects.push(...buildAisle(world));
-
-  // ------------------------------------------------------- the lawn's detail
-  objects.push(...buildScatter(world));
+  world.shared.uLanterns.value.set(
+    units(LANTERNS[0][0]),
+    units(LANTERNS[2][0] - LANTERNS[0][0]),
+    units(LANTERNS[1][1]),
+    units(0.5),
+  );
 
   // -------------------------------------------------------------- the arch
   const archAt = units(ARCH_AT);

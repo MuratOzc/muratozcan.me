@@ -1,20 +1,20 @@
 import type { RenderQuality } from './engine';
 import { isTouch } from './device';
 
-type Pixels = Pick<RenderQuality, 'pixelBudget' | 'maxPixelRatio' | 'samples' | 'softShadows'>;
+type Pixels = Pick<RenderQuality, 'pixelBudget' | 'maxPixelRatio' | 'samples' | 'softShadows' | 'bloom'>;
 type Scene = Pick<RenderQuality, 'shadowMapSize' | 'shadowExtent' | 'auxInterval'>;
 
 const MP = 1e6;
 
 // 2.1, 3.7 and 8.3 MP are 1080p, 1440p and 4K: lower them and those screens stop rendering natively.
 const PIXELS: readonly Pixels[] = [
-  { pixelBudget: 0.3 * MP, maxPixelRatio: 1, samples: 0, softShadows: false },
-  { pixelBudget: 0.5 * MP, maxPixelRatio: 1, samples: 0, softShadows: false },
-  { pixelBudget: 0.9 * MP, maxPixelRatio: 1.5, samples: 2, softShadows: false },
-  { pixelBudget: 1.4 * MP, maxPixelRatio: 2, samples: 2, softShadows: true },
-  { pixelBudget: 2.1 * MP, maxPixelRatio: 2, samples: 4, softShadows: true },
-  { pixelBudget: 3.7 * MP, maxPixelRatio: 2, samples: 4, softShadows: true },
-  { pixelBudget: 8.3 * MP, maxPixelRatio: 2, samples: 4, softShadows: true },
+  { pixelBudget: 0.3 * MP, maxPixelRatio: 1, samples: 0, softShadows: false, bloom: false },
+  { pixelBudget: 0.5 * MP, maxPixelRatio: 1, samples: 0, softShadows: false, bloom: false },
+  { pixelBudget: 0.9 * MP, maxPixelRatio: 1.5, samples: 0, softShadows: false, bloom: false },
+  { pixelBudget: 1.4 * MP, maxPixelRatio: 2, samples: 2, softShadows: true, bloom: true },
+  { pixelBudget: 2.1 * MP, maxPixelRatio: 2, samples: 4, softShadows: true, bloom: true },
+  { pixelBudget: 3.7 * MP, maxPixelRatio: 2, samples: 4, softShadows: true, bloom: true },
+  { pixelBudget: 8.3 * MP, maxPixelRatio: 2, samples: 4, softShadows: true, bloom: true },
 ];
 
 const SCENE: readonly Scene[] = [

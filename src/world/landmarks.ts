@@ -1,5 +1,5 @@
 import { type GyroVector, type HyperObject, type HyperWorld } from '../engine';
-import { L } from '../content/i18n';
+import { CHESS } from '../content/landmarks';
 import { units, type Poi } from './placement';
 import { buildChessTable } from './props/chess';
 import { buildEasels } from './props/easels';
@@ -41,11 +41,7 @@ export function buildLandmarks(world: HyperWorld): Landmarks {
   tickers.push(chess.tick);
   pois.push({
     id: 'chess',
-    title: L('Özcan 1 – 0 Carlsen', 'Özcan 1 - 0 Carlsen'),
-    body: L(
-      'July 2024, private match. Four moves, and Magnus was brought down a notch even before he worked out what had happened. It was right here on this 270° triangle. Sadly, there were no witnesses. (Long story short, I like chess.)',
-      'Temmuz 2024, Özel maç. 4 hamlede Magnus’un tüm karizması ne olduğunu anlayamadan çizildi. Ben de zevkten üç köşe oldum (zemindeki 270° üçgen gibi). Tabi maalesef tanık olan kimse yoktu. (Uzun lafın kısası, satrancı severim)',
-    ),
+    ...CHESS,
     gv: centre.gv,
     radius: units(5),
   });

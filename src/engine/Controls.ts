@@ -31,8 +31,20 @@ export interface ControlsOptions {
    * authoring from the console (`demo.controls.mode = 'fly'`). Visitors walk.
    */
   mode?: 'walk' | 'fly';
-  /** Whether a click should grab the pointer. Off for touch. */
-  pointerLock?: boolean;
+}
+
+const STRIDE = 1.15;
+const STRIDE_SPRINT = 0.95;
+const SPRINT_FOV = 6;
+const EDGE = 48;
+const EDGE_TURN = 1.3;
+
+export type MouseLook = 'off' | 'free' | 'locked';
+
+/** -1..1. Only a move towards an edge starts it, so a cursor left lying there does not. */
+function edgePush(at: number, size: number, moved: number, before: number): number {
+  const near = at < EDGE ? at / EDGE - 1 : at > size - EDGE ? 1 - (size - at) / EDGE : 0;
+  return near !== 0 && (moved * near > 0 || before * near > 0) ? Math.max(-1, Math.min(1, near)) : 0;
 }
 
 /**
@@ -64,7 +76,6 @@ export class Controls {
   smoothTime: number;
   headBob: number;
   mode: 'walk' | 'fly';
-  pointerLock: boolean;
 
   turnSpeed: number;
   maxMouseDelta: number;
@@ -84,8 +95,15 @@ export class Controls {
   readonly moveInput = new Vector2();
   sprintInput = false;
 
-  /** Cleared and ignored while a modal (the settings panel) is open. */
+  /** Cleared and ignored while the menu is open. */
   inputEnabled = true;
+
+  piloted = false;
+
+  fov: number;
+  widen = 0;
+
+  onFootfall: ((side: number, pace: number) => void) | null = null;
 
   /**
    * How many mouse events have been rejected as spurious. Surfaced so a jump
@@ -107,13 +125,17 @@ export class Controls {
   private yawEuler = new Euler(0, 0, 0, 'YXZ');
   private yawQuat = new Quaternion();
   private velocity = new Vector3();
-  private bobPhase = 0;
-  private locked = false;
+  private push = new Vector3();
+  private stride = 0;
+  private sway = 0;
+  private rush = 0;
+  private mouse: MouseLook = 'off';
+  private edgeX = 0;
+  private edgeY = 0;
   private skipNextMouse = false;
 
   constructor(
     private world: HyperWorld,
-    private element: HTMLElement,
     opts: ControlsOptions = {},
   ) {
     this.eyeHeight = opts.eyeHeight ?? 0.1;
@@ -123,15 +145,15 @@ export class Controls {
     this.turnSpeed = opts.turnSpeed ?? 1.7;
     this.maxMouseDelta = opts.maxMouseDelta ?? 180;
     this.smoothTime = opts.smoothTime ?? 0.09;
-    this.headBob = opts.headBob ?? 0.018;
+    this.headBob = opts.headBob ?? 0.014;
     this.mode = opts.mode ?? 'walk';
-    this.pointerLock = opts.pointerLock ?? true;
+    this.fov = world.camera.fov;
     this.attach();
   }
 
   private attach(): void {
     addEventListener('keydown', (e) => {
-      if (!this.inputEnabled) return;
+      if (!this.inputEnabled || this.piloted) return;
       this.keys.add(e.code);
       if (e.code.startsWith('Arrow')) e.preventDefault();
     });
@@ -139,21 +161,13 @@ export class Controls {
     addEventListener('blur', () => {
       this.keys.clear();
       this.velocity.set(0, 0, 0);
+      this.push.set(0, 0, 0);
     });
 
-    this.element.addEventListener('click', () => {
-      if (this.pointerLock && this.inputEnabled) this.element.requestPointerLock();
-    });
-    document.addEventListener('pointerlockchange', () => {
-      this.locked = document.pointerLockElement === this.element;
-      // The first event after lock engages routinely carries a delta measured
-      // from wherever the cursor happened to be, not from the lock origin.
-      // Dropping it is standard practice and costs nothing.
-      this.skipNextMouse = this.locked;
-    });
+    document.addEventListener('mouseenter', () => (this.skipNextMouse = this.mouse === 'free'));
 
     addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
+      if (this.mouse === 'off') return;
 
       const dx = e.movementX;
       const dy = e.movementY;
@@ -173,6 +187,10 @@ export class Controls {
         return;
       }
 
+      if (this.mouse === 'free') {
+        this.edgeX = edgePush(e.clientX, innerWidth, dx, this.edgeX);
+        this.edgeY = edgePush(e.clientY, innerHeight, dy, this.edgeY);
+      }
       this.lookBy(-dx * this.lookSensitivity, -dy * this.lookSensitivity);
     });
   }
@@ -183,17 +201,27 @@ export class Controls {
    * mouse and touch cannot drift out of agreement.
    */
   lookBy(dyaw: number, dpitch: number): void {
-    if (!this.inputEnabled) return;
+    if (!this.inputEnabled || this.piloted) return;
     this.yaw += dyaw * this.sensitivityScale;
     this.pitch += dpitch * this.sensitivityScale * (this.invertLook ? -1 : 1);
     this.clampPitch();
   }
 
-  get isLocked(): boolean {
-    return this.locked;
+  get mouseLook(): MouseLook {
+    return this.mouse;
   }
 
-  /** Drop every held input. Called when a modal takes over. */
+  set mouseLook(mode: MouseLook) {
+    this.mouse = mode;
+    this.edgeX = 0;
+    this.edgeY = 0;
+    // The first event after lock engages routinely carries a delta measured
+    // from wherever the cursor happened to be, not from the lock origin.
+    // Dropping it is standard practice and costs nothing.
+    this.skipNextMouse = mode === 'locked';
+  }
+
+  /** Drop every held input. Called when the menu takes over. */
   releaseInput(): void {
     this.keys.clear();
     this.moveInput.set(0, 0);
@@ -208,9 +236,15 @@ export class Controls {
   /** Drop the viewer onto the ground at the configured eye height. */
   reset(): void {
     this.world.worldGV = new GyroVector(new Vector3(0, -Math.tan(this.eyeHeight / 2), 0));
-    this.velocity.set(0, 0, 0);
-    this.bobPhase = 0;
+    this.settle();
     this.distanceWalked = 0;
+  }
+
+  settle(): void {
+    this.velocity.set(0, 0, 0);
+    this.push.set(0, 0, 0);
+    this.stride = 0;
+    this.sway = 0;
   }
 
   /** Move the viewer vertically so they sit exactly `target` above the ground. */
@@ -225,7 +259,20 @@ export class Controls {
     this.pitch = Math.max(-lim, Math.min(lim, this.pitch));
   }
 
+  private applyFov(): void {
+    const fov = Math.min(110, this.fov + this.rush * SPRINT_FOV + this.widen);
+    if (fov !== this.world.camera.fov) this.world.setFov(fov);
+  }
+
   update(dt: number): void {
+    if (this.piloted) {
+      this.euler.set(this.pitch, this.yaw, 0);
+      this.world.camera.quaternion.setFromEuler(this.euler);
+      this.rush *= Math.exp(-dt / 0.25);
+      this.applyFov();
+      return;
+    }
+
     // Arrow keys turn the view. Same state the mouse drives, so the two are
     // interchangeable — and a way to look around with no pointer events
     // involved at all, which makes mouse-specific faults obvious by contrast.
@@ -233,6 +280,10 @@ export class Controls {
     if (this.keys.has('ArrowRight')) this.yaw -= this.turnSpeed * dt;
     if (this.keys.has('ArrowUp')) this.pitch += this.turnSpeed * dt;
     if (this.keys.has('ArrowDown')) this.pitch -= this.turnSpeed * dt;
+    if (this.inputEnabled) {
+      this.yaw -= this.edgeX * EDGE_TURN * dt;
+      this.pitch -= this.edgeY * EDGE_TURN * 0.5 * dt * (this.invertLook ? -1 : 1);
+    }
     this.clampPitch();
 
     // The Three camera only ever rotates; its position stays at the origin.
@@ -276,9 +327,9 @@ export class Controls {
         .multiplyScalar(metresPerSecond);
     }
 
-    // Exponential approach — frame-rate independent, unlike a raw lerp factor.
     const k = this.smoothTime > 0 ? 1 - Math.exp(-dt / this.smoothTime) : 1;
-    this.velocity.lerp(wish, k);
+    this.push.lerp(wish, k);
+    this.velocity.lerp(this.push, k);
 
     const moved = this.velocity.length() * dt;
     this.distanceWalked += moved;
@@ -290,16 +341,31 @@ export class Controls {
       this.world.worldGV = gv;
     }
 
+    const pace = this.velocity.length() / (this.speed * this.eyeHeight);
+    const hurry = Math.max(0, Math.min(1, (pace - 1) / (this.sprintMultiplier - 1)));
+    this.rush += ((this.headBob > 0 ? hurry : 0) - this.rush) * (1 - Math.exp(-dt / 0.28));
+    this.applyFov();
+
     if (walking) {
-      // Head bob, driven by distance travelled rather than time, so it stops
-      // when you do and does not speed up with frame rate.
-      let target = this.eyeHeight;
-      if (this.headBob > 0) {
-        this.bobPhase += moved / Math.max(this.eyeHeight, 1e-6);
-        const intensity = Math.min(1, this.velocity.length() / (this.speed * this.eyeHeight));
-        target += Math.sin(this.bobPhase * 2.6) * this.headBob * this.eyeHeight * intensity;
+      // Driven by distance travelled rather than time, so it stops when you do
+      // and does not speed up with frame rate. A foot lands at every whole
+      // number of strides, which is where the head is lowest.
+      const before = Math.floor(this.stride);
+      if (pace > 0.03) this.stride += moved / (this.eyeHeight * (STRIDE + STRIDE_SPRINT * hurry));
+      else this.stride = 0;
+      const step = Math.floor(this.stride);
+      if (step > before) this.onFootfall?.(step % 2 ? 1 : -1, pace);
+
+      const strength = this.headBob * this.eyeHeight * Math.min(1, pace) * (1 + 0.5 * hurry);
+      const lift = -Math.cos(2 * Math.PI * this.stride) * strength;
+      const sway = Math.sin(Math.PI * this.stride) * strength * 0.8;
+      let gv = this.world.worldGV;
+      if (sway !== this.sway) {
+        const shift = new Vector3(sway - this.sway, 0, 0).applyQuaternion(frame);
+        gv = gv.untranslate(geodesicTranslate(shift)).alignUpVector();
+        this.sway = sway;
       }
-      this.world.worldGV = this.setHeight(this.world.worldGV, target);
+      this.world.worldGV = this.setHeight(gv, this.eyeHeight + lift);
     }
   }
 }

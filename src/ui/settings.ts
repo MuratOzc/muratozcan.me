@@ -9,6 +9,7 @@
 
 import { isTouch } from '../device';
 import type { Graphics } from '../quality';
+import type { TimeOfDay } from '../world/sky';
 
 export { isTouch };
 
@@ -18,6 +19,7 @@ export interface Settings {
   invertLook: boolean;
   headBob: boolean;
   graphics: Graphics;
+  timeOfDay: 'auto' | TimeOfDay;
   showHelp: boolean;
   sound: boolean;
   showDetails: boolean;
@@ -25,6 +27,7 @@ export interface Settings {
 }
 
 const GRAPHICS: Graphics[] = ['auto', 'low', 'medium', 'high'];
+const TIMES: Settings['timeOfDay'][] = ['auto', 'day', 'sunset', 'night'];
 
 export function defaults(): Settings {
   return {
@@ -33,6 +36,7 @@ export function defaults(): Settings {
     invertLook: false,
     headBob: true,
     graphics: 'auto',
+    timeOfDay: 'auto',
     showHelp: true,
     sound: true,
     // Diagnostics, not content. Anyone who wants them knows where they are.
@@ -58,12 +62,20 @@ function load(): Settings {
       }
     }
     if (!GRAPHICS.includes(base.graphics)) base.graphics = defaults().graphics;
+    if (!TIMES.includes(base.timeOfDay)) base.timeOfDay = defaults().timeOfDay;
     base.fov = Math.max(40, Math.min(100, base.fov));
     base.sensitivity = Math.max(0.2, Math.min(3, base.sensitivity));
   } catch {
     // Private browsing, or a corrupt blob. Defaults are always valid.
   }
   return base;
+}
+
+export function resolvedTime(s: Settings, now = new Date()): TimeOfDay {
+  if (s.timeOfDay !== 'auto') return s.timeOfDay;
+  const h = now.getHours();
+  if (h >= 21 || h < 6) return 'night';
+  return h >= 17 || h < 8 ? 'sunset' : 'day';
 }
 
 let current = load();

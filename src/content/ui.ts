@@ -1,33 +1,17 @@
 import { L } from './i18n';
 
 /**
- * Chrome text: the loading screen, the settings panel, the control legend.
+ * Chrome text: the menu, the settings, the hints.
  *
  * Separate from stations.ts because that file is the site's content and this
  * is the frame around it — they change for different reasons.
  */
 
 export const UI = {
-  loadingWorld: L('building the world', 'dünya kuruluyor'),
-  loadingStructure: L('laying the path', 'yol seriliyor'),
-  loadingStations: L('placing the work', 'işler yerleştiriliyor'),
-  loadingLandmarks: L('raising the landmarks', 'yapılar dikiliyor'),
-  loadingTextures: L('hanging the pictures', 'resimler asılıyor'),
-  loadingFirstFrame: L('opening your eyes', 'gözler açılıyor'),
-    loadingHint: L(
-    'Ready or not, here I come! You can not be ready tho. Everywhere is here, with nowhere to hide.',
-    'Önüm arkam sağım solum sobe değil, aynı yere çıkıyor. Burada saklanacak yer maalesef yok.',
-  ),
-
-  rotate: L(
-    'Best viewed on a desktop. On a phone, best in landscape. Turn it sideways.',
-    'En iyisi bilgisayarda görüntülemek. İlla telefon diyorsanız telefonunuzu yan çevirin.',
-  ),
-  rotateDismiss: L('Continue anyway', 'Yine de devam et'),
+  loadingFailed: L('This browser can’t open the 3D world.', 'Bu tarayıcı 3B dünyayı açamıyor.'),
 
   settings: L('Settings', 'Ayarlar'),
   fullscreen: L('Fullscreen', 'Tam ekran'),
-  exitFullscreen: L('Exit fullscreen', 'Tam ekrandan çık'),
   reset: L('Reset to defaults', 'Varsayılanlara dön'),
 
   groupGeneral: L('General', 'Genel'),
@@ -66,28 +50,42 @@ export const UI = {
   showDetails: L('Show details', 'Ayrıntıları göster'),
   showTests: L('Show math self-tests', 'Matematik testlerini göster'),
 
-  helpDesktop: L(
-    `click for camera
-WASD   move
-Shift  sprint
-E      interact
-← →    look left/right
-↑ ↓    look up/down`,
-    `kamera için tıkla
-WASD   hareket
-Shift  koşu
-E      etkileşim
-← →    sağa/sola bak
-↑ ↓    yukarı/aşağı bak`,
+  timeOfDay: L('Time of day', 'Günün saati'),
+  timeAuto: L('Auto', 'Otomatik'),
+  timeDay: L('Day', 'Gündüz'),
+  timeSunset: L('Sunset', 'Gün batımı'),
+  timeNight: L('Night', 'Gece'),
+  timeAutoNote: L(
+    'Auto goes by your clock.',
+    'Otomatik, sizin saatinize bakar.',
   ),
-  helpTouch: L(
-    `left side  move
-right side  camera
-tap         interact
-hold >>     sprint`,
-    `sol taraf      hareket
-sağ taraf      kamera
-dokun          etkileşim
->> basılı tut  koşu`,
+
+  skip: L('Skip', 'Geç'),
+  spaceKey: L('Space', 'Boşluk'),
+  titleLine: L(
+    'Walk far enough and you end up back here.',
+    'Yeterince yürürseniz yine buraya çıkarsınız.',
   ),
+
+  menu: L('Menu', 'Menü'),
+  menuContinue: L('Continue', 'Devam et'),
+  menuReturn: L('Click to continue', 'Devam etmek için tıklayın'),
+  menuReturnTouch: L('Tap to continue', 'Devam etmek için dokunun'),
+  menuStations: L('Stations', 'Duraklar'),
+  menuContact: L('Contact', 'İletişim'),
+  back: L('Back', 'Geri'),
+  goThere: L('Go there', 'Oraya git'),
+  placeSpawn: L('Start', 'Başlangıç'),
+  placeChess: L('Chess table', 'Satranç masası'),
+  placeEasels: L('Easels', 'Şövaleler'),
+
+  hintWalk: L('WASD to walk', 'Yürümek için WASD'),
+  hintRun: L('Shift to run', 'Koşmak için Shift'),
+  hintUse: L('E to use things', 'Bir şeyleri kullanmak için E'),
+  hintMenu: L('Esc for menu', 'Menü için Esc'),
+  hintTurn: L('There is more to see sideways. Turn your phone.', 'Yan çevirince daha çok şey görünür. Telefonunuzu çevirin.'),
+  hintTouchWalk: L('Left thumb to walk', 'Yürümek için sol başparmak'),
+  hintTouchLook: L('Right thumb to look around', 'Etrafa bakmak için sağ başparmak'),
+  hintTouchRun: L('Hold the arrows to run', 'Koşmak için oklara basılı tutun'),
+  hintTouchUse: L('Tap things to use them', 'Kullanmak için dokunun'),
 };

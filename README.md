@@ -15,7 +15,20 @@ alternate between the left side and the right side. Each station shows one part
 of the work. Because the space is closed, a long walk in a straight line returns
 you to the start point.
 
-The site supports English and Turkish. You can use a keyboard and a mouse. On a
+At each station, the text of the station appears as subtitles. Press Space to go
+to the next line. Press Esc to open or close the menu. The menu contains the
+stations, the settings and the contact links. Press M to go directly to the
+stations. The keys 1 to 0 go to the ten stations.
+
+The world has three times of day: day, sunset and night. The default follows the
+clock of the visitor. The visitor can change it in the menu.
+
+The site starts with a descent to the path. Add `?nointro` to the address to
+start on the path.
+
+The site supports English and Turkish. The English address is `/` and the
+Turkish address is `/tr/`. The language switch in the menu changes the address
+but does not load the page again. You can use a keyboard and a mouse. On a
 touch screen, you can use twin-stick controls.
 
 ## Engine
@@ -58,11 +71,35 @@ src/engine/
     selftest.ts     9 invariants, several ported from the HyperEngine tests
   shaders/
     hyperCore.ts    vertex/fragment core, hemisphere passes, depth split
+  Finish.ts         bloom, tone curve and grade, after the world is drawn
   HyperMaterial.ts  one material for K<=0, two for spherical
   HyperObject.ts    placement by GyroVector
   HyperWorld.ts     holds worldGV, the camera stays at the origin
   Controls.ts       movement as Möbius translation
-src/main.ts         demo world
+src/content/        all the text, in English and Turkish
+  stations.ts       the ten stations
+  ui.ts             the interface
+  page.ts           the same text for search engines and programs
+src/world/          what stands in the world, and where
+  props/            one file for each object
+  flora/            grass, flowers, trees and small animals
+  sky.ts            time of day
+  journey.ts        the descent, and travel between places
+  soundscape.ts     which sounds play, and from where
+  panel.ts          finds the place that is near the visitor
+src/ui/             HTML on top of the world
+  loading.ts        the loading screen (its markup is in index.html)
+  subtitles.ts      divides a text into lines and times them
+  voice.ts          shows subtitles, hints and travel status
+  session.ts        game or menu, and which of them has the mouse
+  menu.ts           the menu and its pages
+  bearings.ts       distances for the list of stations
+  settings.ts       the stored settings
+vite.config.ts      writes the text into the two pages, and makes sitemap.xml,
+                    llms.txt and robots.txt
+src/quality.ts      graphics levels
+src/audio.ts        sound output
+src/main.ts         builds the world and runs the frame loop
 ```
 
 ### Important constraints

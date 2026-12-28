@@ -3,308 +3,99 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d10">
-<title>Murat Özcan</title>
+<!--page:head-->
+<meta name="theme-color" content="#0b0c0f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0c0f'/%3E%3Cpath d='M6 25V7h5l5 9 5-9h5v18h-5V15l-5 8.500L11 15v10z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/overpass-tr.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Before the first paint. content/i18n.ts reads the result from <html lang>.
+  (function () {
+    var l, turkish = /^\/tr(\/|$)/.test(location.pathname);
+    try { l = localStorage.getItem('muratozcan.me:lang'); } catch (e) {}
+    if (turkish) l = 'tr';
+    else if (l !== 'en' && l !== 'tr') l = /^tr/i.test(navigator.language || '') ? 'tr' : 'en';
+    document.documentElement.lang = l;
+    if (l === 'tr' && !turkish) history.replaceState(history.state, '', '/tr/' + location.search + location.hash);
+  })();
+</script>
 <style>
+  @font-face { font-family: Overpass; src: url('/fonts/overpass.woff2') format('woff2'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Overpass; src: url('/fonts/overpass-tr.woff2') format('woff2'); font-weight: 100 900; font-display: block; unicode-range: U+011E-011F, U+0130, U+015E-015F, U+20BA; }
+  :root {
+    --dark: #0b0c0f;
+    --margin: clamp(20px, 5.5vmin, 64px);
+    --name: min(13.6vw, 17vh);
+  }
   html, body {
-    margin: 0; height: 100%; overflow: hidden; background: #0b0d10;
+    margin: 0; height: 100%; overflow: hidden; background: var(--dark);
+    font: 500 17px/1.3 Overpass, 'Highway Gothic', Arial, sans-serif;
     overscroll-behavior: none; touch-action: none;
     -webkit-user-select: none; user-select: none;
     -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
   }
-  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
-  .panel {
-    position: fixed; padding: 10px 12px; white-space: pre;
-    background: #0b0d10cc; border: 1px solid #2a3038; border-radius: 4px;
-    color: #d8dee9; backdrop-filter: blur(4px);
-    font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
-  }
-  #hud { top: 10px; left: 10px; pointer-events: none; }
-  #tests { bottom: 10px; left: 10px; max-width: 62ch; white-space: pre-wrap; }
-  /* Clears the settings button, which owns the top-right corner. */
-  #help { top: 54px; right: 10px; pointer-events: none; transition: opacity .6s; }
-  #help.seen { opacity: 0; }
-  b { color: #7fd3f7; font-weight: 600; }
-  .pass { color: #7ee787; } .fail { color: #ff7b72; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   [hidden] { display: none !important; }
 
-  #crosshair {
-    position: fixed; left: 50%; top: 50%;
-    width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px;
-    border-radius: 50%; background: #e9eef3b8;
-    box-shadow: 0 0 4px #000a; pointer-events: none; z-index: 4;
-  }
-
-  .proximity-panel {
-    position: fixed; left: 50%; bottom: 8vh; transform: translateX(-50%);
-    /* Content-driven up to the cap, so this only ever removes line breaks —
-       44ch was wrapping station copy into a tall column in the middle of the
-       screen. The vw term keeps it from spanning an ultrawide monitor. */
-    width: max-content; max-width: min(68ch, 72vw); padding: 14px 18px; text-align: center;
-    pointer-events: none; visibility: hidden;
-    background: #0b0d10d9; border: 1px solid #39424e; border-radius: 5px;
-    backdrop-filter: blur(6px);
-    font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
-    color: #c9d3dd;
-  }
-  .proximity-panel h2 {
-    margin: 0 0 4px; font-size: 13px; letter-spacing: .14em;
-    text-transform: uppercase; color: #7fd3f7; font-weight: 600;
-  }
-  .proximity-panel.untitled h2 { display: none; }
-  .proximity-panel p { margin: 0; }
-  .proximity-panel a {
-    color: #7fd3f7; pointer-events: auto; text-decoration: none;
-    border-bottom: 1px solid #7fd3f766;
-  }
-  /* Sits under the crosshair, where the eye already is when you are aiming. */
-  .aim-prompt {
-    position: fixed; left: 50%; top: calc(50% + 26px); transform: translateX(-50%);
-    padding: 5px 11px; pointer-events: none; white-space: nowrap;
-    background: #0b0d10d9; border: 1px solid #39424e; border-radius: 4px;
-    font: 12px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
-    letter-spacing: .1em; color: #e2c98d; opacity: 0;
-    transition: opacity .12s ease-out;
-  }
-
-  /* ----------------------------------------------------------- loading
-     Static markup on purpose. The bundle is ~680 kB and the world is built
-     synchronously once it parses, so anything created from JS would appear
-     only after the wait it is meant to cover. */
+  /* The loading screen and its styles stay in this file: the world is built
+     synchronously once the bundle parses, so anything created or styled from
+     JS would appear only after the wait it is meant to cover. */
   #loading {
-    position: fixed; inset: 0; z-index: 20;
-    display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 26px;
-    background: #0b0d10; color: #d8dee9;
-    font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
-    transition: opacity .5s ease-out;
+    position: fixed; inset: 0; z-index: 20; box-sizing: border-box; padding: var(--margin);
+    background: var(--dark); color: #fff;
   }
-  #loading.done { opacity: 0; pointer-events: none; }
-  #loading-name {
-    font-size: 15px; letter-spacing: .34em; text-transform: uppercase;
-    color: #e9eef3; padding-left: .34em;
+  .name { font-size: var(--name); font-weight: 800; line-height: 1; letter-spacing: -.02em; white-space: nowrap; }
+  .titles {
+    list-style: none; margin: calc(var(--name) * .16) 0 0; padding: 0;
+    font-size: min(7.7vw, 8.8vh); font-weight: 700; line-height: 1.14; white-space: nowrap;
   }
-  #loading-bar {
-    width: min(260px, 56vw); height: 2px; background: #222932; overflow: hidden;
+  .titles li { position: relative; width: fit-content; }
+  html[lang='en'] #loading [lang='tr'], html[lang='tr'] #loading [lang='en'] { display: none; }
+  .stroke {
+    position: absolute; left: -.16em; top: .3em; width: calc(100% + .34em); height: .46em; fill: #e5372b;
+    transform: scaleX(0); transform-origin: 0 50%;
   }
-  /* scaleX, not width: the world is built on the main thread in long
-     synchronous blocks, and a width transition needs that thread to animate.
-     A transform runs on the compositor, so the bar keeps moving through a
-     stage instead of freezing until it ends. */
-  #loading-fill {
-    width: 100%; height: 100%; background: #7fd3f7;
-    transform: scaleX(0); transform-origin: left center;
-    transition: transform .45s ease-out;
+  .titles li:first-child .stroke { animation: strike 9s cubic-bezier(.1, .5, .3, 1) .3s forwards; }
+  @keyframes strike { to { transform: scaleX(.7); } }
+  #loading-status { font-size: 24px; font-weight: 700; margin-top: 1em; }
+  #loading-hint {
+    position: absolute; left: var(--margin); right: var(--margin); bottom: var(--margin); max-width: 62ch;
+    font-size: clamp(16px, 2.3vh, 22px); line-height: 1.3; text-wrap: balance;
   }
-  /* Until the bundle parses there is no progress to report, and a bar frozen
-     at zero reads as a hang. The sweep is dropped the moment a real stage
-     lands. */
-  #loading-bar.indeterminate #loading-fill { display: none; }
-  #loading-bar.indeterminate::after {
-    content: ''; display: block; height: 100%; width: 34%;
-    background: #7fd3f7; animation: sweep 1.15s ease-in-out infinite;
-  }
-  @keyframes sweep {
-    0% { transform: translateX(-100%); }
-    100% { transform: translateX(294%); }
-  }
-  #loading-status { color: #66707a; letter-spacing: .12em; min-height: 1.6em; }
-  #loading-hint { color: #444d57; max-width: 34ch; text-align: center; }
-
-  /* -------------------------------------------------------- settings */
-  #settings-btn, #fullscreen-btn {
-    position: fixed; top: 10px; z-index: 12;
-    width: 34px; height: 34px; padding: 0; cursor: pointer;
-    display: grid; place-items: center;
-    background: #0b0d10cc; border: 1px solid #2a3038; border-radius: 4px;
-    color: #98a3ae; backdrop-filter: blur(4px);
-  }
-  #settings-btn { right: 10px; }
-  #fullscreen-btn { right: 52px; }
-  #settings-btn:hover, #fullscreen-btn:hover { color: #7fd3f7; border-color: #39424e; }
-  #settings-btn svg, #fullscreen-btn svg { width: 17px; height: 17px; display: block; }
-
-  #settings {
-    position: fixed; inset: 0; z-index: 15;
-    display: grid; place-items: center;
-    background: #05070ac4; backdrop-filter: blur(3px);
-    font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
-  }
-  #settings-card {
-    width: min(420px, calc(100vw - 32px));
-    max-height: min(560px, calc(100dvh - 32px));
-    overflow-y: auto; overscroll-behavior: contain;
-    background: #0d1015; border: 1px solid #2a3038; border-radius: 6px;
-    color: #c9d3dd;
-  }
-  #settings h2 {
-    margin: 0; padding: 15px 18px; font-size: 12px; font-weight: 600;
-    letter-spacing: .18em; text-transform: uppercase; color: #7fd3f7;
-    border-bottom: 1px solid #1c222a;
-    display: flex; align-items: center; justify-content: space-between;
-  }
-  #settings-close {
-    background: none; border: none; color: #66707a; cursor: pointer;
-    font: inherit; font-size: 17px; line-height: 1; padding: 0 2px;
-  }
-  #settings-close:hover { color: #ff7b72; }
-  .set-group {
-    padding: 6px 18px 12px;
-    border-bottom: 1px solid #1c222a;
-  }
-  .set-group:last-child { border-bottom: none; }
-  .set-group > h3 {
-    margin: 12px 0 8px; font-size: 11px; font-weight: 600;
-    letter-spacing: .16em; text-transform: uppercase; color: #59636e;
-  }
-  .set-row {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 14px; padding: 7px 0;
-  }
-  .set-row label { color: #b3bec9; flex: 1; cursor: pointer; }
-  .set-row .set-value {
-    color: #7fd3f7; font-variant-numeric: tabular-nums;
-    min-width: 4ch; text-align: right;
-  }
-  .set-seg { display: flex; border: 1px solid #2a3038; border-radius: 4px; overflow: hidden; }
-  .set-seg button {
-    background: none; border: none; cursor: pointer; font: inherit;
-    padding: 4px 11px; color: #6d7883;
-  }
-  .set-seg button + button { border-left: 1px solid #2a3038; }
-  .set-seg button:hover { color: #b3bec9; }
-  .set-seg button.active { background: #7fd3f71c; color: #7fd3f7; font-weight: 600; }
-  .set-row input[type=range] {
-    -webkit-appearance: none; appearance: none;
-    width: 140px; height: 2px; background: #2a3038; outline: none;
-  }
-  .set-row input[type=range]::-webkit-slider-thumb {
-    -webkit-appearance: none; appearance: none;
-    width: 13px; height: 13px; border-radius: 50%;
-    background: #7fd3f7; cursor: pointer;
-  }
-  .set-row input[type=range]::-moz-range-thumb {
-    width: 13px; height: 13px; border: none; border-radius: 50%;
-    background: #7fd3f7; cursor: pointer;
-  }
-  .set-switch {
-    width: 38px; height: 20px; flex: none; padding: 0; cursor: pointer;
-    background: #20262e; border: 1px solid #2a3038; border-radius: 10px;
-    position: relative; transition: background .15s;
-  }
-  .set-switch::after {
-    content: ''; position: absolute; top: 2px; left: 2px;
-    width: 14px; height: 14px; border-radius: 50%;
-    background: #6d7883; transition: transform .15s, background .15s;
-  }
-  .set-switch[aria-checked=true] { background: #7fd3f72e; border-color: #7fd3f766; }
-  .set-switch[aria-checked=true]::after { transform: translateX(18px); background: #7fd3f7; }
-  .set-note { margin: 2px 0 0; color: #4e5761; font-size: 11px; line-height: 1.5; }
-  #settings-reset {
-    margin: 14px 18px 18px; padding: 7px 12px; cursor: pointer;
-    background: none; border: 1px solid #2a3038; border-radius: 4px;
-    color: #6d7883; font: inherit;
-  }
-  #settings-reset:hover { color: #ff7b72; border-color: #ff7b7255; }
-
-  /* ---------------------------------------------------------- touch
-     Twin-stick. The joystick base is placed where the thumb lands rather
-     than pinned to a corner, which is the difference between reachable and
-     not across the range of hand sizes and phone widths. */
-  #touch { position: fixed; inset: 0; z-index: 6; pointer-events: none; }
-  #stick {
-    position: absolute; width: 112px; height: 112px; margin: -56px 0 0 -56px;
-    border: 1px solid #e9eef33d; border-radius: 50%;
-    background: #0b0d1052; opacity: 0; transition: opacity .18s;
-  }
-  #stick.live { opacity: 1; }
-  #stick-knob {
-    position: absolute; left: 50%; top: 50%;
-    width: 46px; height: 46px; margin: -23px 0 0 -23px;
-    border-radius: 50%; background: #e9eef370;
-    border: 1px solid #e9eef38a;
-  }
-  /* Hold to sprint. Deliberately NOT pointer-events:auto — the canvas owns
-     the gesture, so the same thumb that presses it can slide off and keep
-     looking around instead of being trapped on a button. */
-  #sprint {
-    position: absolute; right: 22px; bottom: 22px;
-    width: 66px; height: 66px; display: grid; place-items: center;
-    border: 1px solid #e9eef33d; border-radius: 50%;
-    background: #0b0d1052; color: #e9eef3a8;
-  }
-  #sprint svg { width: 24px; height: 24px; }
-  #sprint.held { border-color: #e2c98d; background: #e2c98d33; color: #e2c98d; }
-
-  /* ------------------------------------------------------ orientation */
-  #rotate {
-    position: fixed; inset: 0; z-index: 18;
-    display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 18px;
-    background: #0b0d10f2; color: #98a3ae; text-align: center; padding: 24px;
-    font: 13px/1.7 ui-monospace, SFMono-Regular, Consolas, monospace;
-  }
-  #rotate svg { width: 46px; height: 46px; color: #7fd3f7; }
-  #rotate-dismiss {
-    margin-top: 6px; padding: 8px 16px; cursor: pointer;
-    background: none; border: 1px solid #2a3038; border-radius: 4px;
-    color: #6d7883; font: inherit;
-  }
-
-  /* Coarse pointers get bigger hit targets and less chrome — the HUD and
-     the test dump are unreadable at this width and are off by default. */
-  @media (pointer: coarse) {
-    #settings-btn, #fullscreen-btn { width: 40px; height: 40px; }
-    #fullscreen-btn { right: 58px; }
-    canvas { cursor: default; }
-
-    /* A phone in landscape is ~750 CSS px wide against a desktop's 1400+, so
-       type sized in px lands at roughly twice the share of the screen. These
-       are the desktop sizes taken back down to the same proportion — NOT a
-       function of the resolution setting, which scales the drawing buffer and
-       cannot touch anything in the DOM. */
-    .panel { font-size: 10px; padding: 7px 9px; }
-    .proximity-panel { font-size: 11px; padding: 7px 12px; }
-    .proximity-panel h2 { font-size: 10px; }
-    .aim-prompt { font-size: 10px; padding: 4px 9px; }
-    #settings { font-size: 12px; }
-    #rotate { font-size: 12px; }
-    #help { top: 60px; }
-  }
-  /* Short viewport — a phone in landscape. There is not enough vertical room
-     for a bottom-anchored proximity panel and a centred aim prompt to both
-     stay clear of each other, so the prompt moves ABOVE the crosshair and the
-     panel hugs the bottom edge. They grow away from one another instead of
-     toward the same band of screen.
-
-     Layout only. The type scale belongs to the coarse-pointer block above —
-     a short window on a desktop is still read from desktop distance. */
-  @media (max-height: 560px) {
-    #tests { display: none; }
-    .aim-prompt { top: auto; bottom: calc(50% + 22px); }
-    .proximity-panel { bottom: 10px; line-height: 1.5; }
-    .proximity-panel h2 { margin-bottom: 2px; }
-  }
+  #loading.done { transform: translateY(-101%); transition: transform .85s cubic-bezier(.65, 0, .25, 1) .3s; pointer-events: none; }
+  #loading.done .name { visibility: hidden; }
+  #loading.done .titles, #loading.done #loading-hint { opacity: 0; transition: opacity .2s; }
+  #title { position: fixed; left: var(--margin); top: var(--margin); z-index: 21; color: #fff; pointer-events: none; text-shadow: 0 0 2px #0a1224, 0 2px 14px #0a122480; }
+  #title.gone { opacity: 0; transition: opacity .45s; }
   @media (max-height: 460px) {
-    #sprint { width: 56px; height: 56px; right: 16px; bottom: 16px; }
+    #loading-hint { left: auto; width: 34vw; text-align: right; bottom: var(--margin); }
   }
-  @media (pointer: coarse) and (max-height: 560px) {
-    /* 216px keeps the panel clear of the sprint button. */
-    .proximity-panel { max-width: min(92ch, 100vw - 216px); line-height: 1.4; }
-    .proximity-panel h2 { margin-bottom: 0; }
-  }
-  @media (pointer: coarse) and (orientation: portrait) {
-    /* 100px lifts the panel over the sprint button. */
-    .proximity-panel { max-width: calc(100vw - 50px); bottom: 100px; line-height: 1.4; }
+  @media (prefers-reduced-motion: reduce) {
+    #loading.done { transform: none; opacity: 0; transition: opacity .3s .3s; }
   }
 </style>
+<link rel="stylesheet" href="/src/ui/ui.css">
 </head>
 <body>
-  <canvas id="view"></canvas>
+  <noscript>
+    <style>
+      #loading, #menu-btn, #crosshair, #view, #title { display: none !important; }
+      html, body { height: auto; overflow: visible; touch-action: auto; -webkit-user-select: text; user-select: text; }
+      #summary {
+        position: static !important; width: auto !important; max-width: 36em; height: auto !important; overflow: visible !important; clip-path: none !important;
+        padding: var(--margin) !important; background: none !important; font-size: 19px !important;
+      }
+      #summary h1 { font-size: var(--name) !important; line-height: 1; white-space: nowrap; letter-spacing: -.02em; }
+    </style>
+    <p style="margin: var(--margin) var(--margin) 0; color: #fff; font-size: 19px"><!--page:noscript--></p>
+  </noscript>
+  <main id="summary"><!--page:text--></main>
+
+  <canvas id="view" aria-hidden="true"></canvas>
   <div id="crosshair"></div>
-  <div class="panel" id="hud"></div>
-  <div class="panel" id="tests"></div>
-  <div class="panel" id="help"></div>
+  <div class="panel" id="hud" hidden></div>
+  <div class="panel" id="tests" hidden></div>
 
   <div id="touch" hidden>
     <div id="stick"><div id="stick-knob"></div></div>
@@ -316,55 +107,25 @@
     </div>
   </div>
 
-  <button id="fullscreen-btn" type="button" aria-label="Fullscreen" hidden>
-    <svg class="fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M4 9V4h5"></path><path d="M20 9V4h-5"></path>
-      <path d="M4 15v5h5"></path><path d="M20 15v5h-5"></path>
-    </svg>
-    <svg class="fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none">
-      <path d="M9 4v5H4"></path><path d="M15 4v5h5"></path>
-      <path d="M9 20v-5H4"></path><path d="M15 20v-5h5"></path>
-    </svg>
-  </button>
+  <button id="menu-btn" type="button" hidden>Menu</button>
 
-  <button id="settings-btn" type="button" aria-label="Settings">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="3"></circle>
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-    </svg>
-  </button>
-
-  <div id="settings" hidden>
-    <div id="settings-card">
-      <h2><span id="settings-title">Settings</span><button id="settings-close" type="button" aria-label="Close">&times;</button></h2>
-      <div id="settings-body"></div>
-      <button id="settings-reset" type="button">Reset</button>
-    </div>
-  </div>
-
-  <div id="rotate" hidden>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
-         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="2" y="7" width="20" height="10" rx="2"></rect>
-      <path d="M9 3.5A6 6 0 0 1 15 3.5"></path>
-      <path d="M14 1.8 15.2 3.6 13.3 4.6"></path>
-    </svg>
-    <p id="rotate-text">Best viewed on a desktop. On a phone, best in landscape. Turn it sideways.</p>
-    <button id="rotate-dismiss" type="button">Continue anyway</button>
-  </div>
+  <div id="title" class="name" aria-hidden="true" hidden>Murat Özcan</div>
 
   <div id="loading">
-    <div id="loading-name">Murat Özcan</div>
-    <div id="loading-bar" class="indeterminate"><div id="loading-fill"></div></div>
-    <!-- Static text, replaced by the first build stage. Without it the screen
-         reads as a bare name and a dead bar for the whole bundle download,
-         which is the longest part of the wait and the only part JS cannot
-         narrate. -->
-    <div id="loading-status">loading…</div>
-    <div id="loading-hint"></div>
+    <div class="name" aria-hidden="true">Murat Özcan</div>
+    <ul class="titles" aria-hidden="true">
+      <li><span lang="en">COMPUTER GUY</span><span lang="tr">BİLGİSAYARCI</span><svg class="stroke" viewBox="0 0 1000 100" preserveAspectRatio="none"><path d="M26 19L179 19L332 21L485 19L638 19L791 18L922 19L944 28L791 29L638 31L485 30L332 30L179 31L26 31ZM13 29L175 28L336 30L498 29L660 29L821 29L969 27L983 38L821 38L660 39L498 39L336 40L175 39L13 39ZM15 37L169 37L323 38L477 38L632 38L786 37L912 36L940 47L786 48L632 48L477 48L323 49L169 48L15 48ZM4 46L165 47L325 47L486 46L646 46L807 46L955 45L967 56L807 56L646 57L486 57L325 57L165 58L4 58ZM8 55L169 56L329 56L490 56L651 55L811 55L945 54L972 65L811 65L651 67L490 66L329 67L169 67L8 66ZM14 65L176 64L338 64L501 65L663 64L826 63L969 62L988 75L826 75L663 75L501 76L338 75L176 76L14 74ZM16 73L163 73L311 75L458 74L605 73L753 72L891 73L900 82L753 84L605 85L458 86L311 86L163 84L16 86Z"/></svg></li>
+      <li><span lang="en">MATHS GUY</span><span lang="tr">MATEMATİKÇİ</span><svg class="stroke" viewBox="0 0 1000 100" preserveAspectRatio="none"><path d="M19 10L177 10L335 12L493 15L651 16L809 21L953 26L967 37L809 32L651 26L493 25L335 22L177 21L19 22ZM10 21L173 20L337 21L500 24L664 26L828 29L968 33L991 45L828 41L664 37L500 34L337 32L173 31L10 31ZM15 29L178 29L342 30L505 32L669 34L833 39L973 44L996 55L833 50L669 46L505 43L342 41L178 40L15 40ZM8 38L168 38L329 39L489 41L650 43L810 47L947 52L971 63L810 58L650 55L489 52L329 50L168 49L8 49ZM9 47L169 47L330 48L490 49L651 53L811 56L949 61L972 72L811 66L651 63L490 61L330 59L169 58L9 58ZM4 57L167 56L330 57L493 59L656 61L819 66L971 70L982 81L819 77L656 72L493 71L330 69L167 68L4 67ZM14 66L162 66L310 67L458 67L607 69L755 73L885 76L903 90L755 85L607 80L458 78L310 77L162 76L14 75Z"/></svg></li>
+      <li><span lang="en">IT GUY</span><span lang="tr">IT’Cİ</span><svg class="stroke" viewBox="0 0 1000 100" preserveAspectRatio="none"><path d="M24 23L185 17L346 13L507 9L668 10L830 10L969 11L991 22L830 20L668 20L507 21L346 24L185 28L24 36ZM14 32L166 27L319 23L471 19L624 19L776 19L904 19L929 30L776 29L624 28L471 30L319 34L166 39L14 44ZM6 42L164 37L321 31L479 28L636 27L794 27L929 29L952 40L794 38L636 38L479 39L321 42L164 47L6 54ZM2 52L164 45L326 40L489 37L651 36L813 36L958 38L976 49L813 47L651 47L489 48L326 51L164 57L2 63ZM8 61L166 54L323 50L481 46L638 45L796 45L924 47L953 58L796 57L638 56L481 57L323 60L166 65L8 72ZM11 69L162 63L313 59L464 55L615 54L766 54L890 55L917 66L766 66L615 66L464 66L313 69L162 75L11 82ZM27 78L179 71L330 68L482 64L634 63L786 62L918 66L938 74L786 75L634 74L482 76L330 79L179 83L27 89Z"/></svg></li>
+      <li><span>CTO</span><svg class="stroke" viewBox="0 0 1000 100" preserveAspectRatio="none"><path d="M26 21L182 25L339 26L496 26L652 24L809 23L953 19L966 30L809 35L652 36L496 38L339 36L182 35L26 32ZM15 30L174 33L333 36L492 35L651 35L810 32L957 28L969 38L810 42L651 45L492 47L333 46L174 44L15 40ZM10 38L168 41L327 44L485 44L644 44L802 40L950 36L961 47L802 52L644 55L485 56L327 55L168 53L10 49ZM2 47L164 51L327 53L489 54L651 52L813 50L956 45L975 56L813 61L651 64L489 65L327 64L164 62L2 58ZM11 56L171 60L330 62L490 63L649 61L809 59L958 54L968 66L809 70L649 73L490 73L330 73L171 70L11 67ZM1 65L154 69L306 71L459 72L611 71L764 69L904 65L917 76L764 80L611 82L459 82L306 83L154 80L1 75ZM5 73L160 79L316 81L472 81L627 81L783 78L914 73L939 85L783 90L627 90L472 93L316 93L160 89L5 85Z"/></svg></li>
+      <li><span>DEVOPS</span><svg class="stroke" viewBox="0 0 1000 100" preserveAspectRatio="none"><path d="M25 13L170 13L316 14L462 17L607 17L753 21L876 22L899 32L753 31L607 28L462 27L316 26L170 26L25 24ZM7 22L163 23L318 24L474 24L630 27L785 29L929 31L941 43L785 40L630 38L474 36L318 35L163 35L7 33ZM6 32L170 32L334 33L499 35L663 36L827 39L980 41L992 52L827 50L663 47L499 46L334 44L170 43L6 42ZM4 40L169 41L334 42L499 44L664 46L828 48L985 50L993 61L828 59L664 56L499 55L334 53L169 52L4 51ZM4 49L169 50L334 51L499 53L665 55L830 57L975 60L995 70L830 69L665 66L499 64L334 63L169 61L4 61ZM20 59L173 60L325 61L478 62L630 63L783 65L922 67L936 78L783 77L630 74L478 72L325 71L173 69L20 69ZM16 68L172 68L327 71L483 72L638 73L794 74L928 76L949 88L794 86L638 83L483 81L327 81L172 80L16 80Z"/></svg></li>
+      <li><span lang="en">SOFTWARE ENGINEER</span><span lang="tr">YAZILIM MÜHENDİSİ</span><svg class="stroke" viewBox="0 0 1000 100" preserveAspectRatio="none"><path d="M5 15L166 18L326 20L487 24L647 25L807 23L946 21L968 32L807 33L647 35L487 35L326 32L166 31L5 27ZM8 26L166 29L324 30L482 31L640 33L798 32L934 29L956 41L798 42L640 43L482 43L324 42L166 39L8 36ZM15 35L176 37L336 39L497 41L657 41L818 41L969 38L979 50L818 51L657 52L497 52L336 51L176 49L15 46ZM2 44L164 47L327 49L490 50L652 50L815 50L949 48L978 59L815 61L652 61L490 61L327 59L164 57L2 54ZM7 52L164 56L321 58L479 59L636 60L794 59L931 57L951 69L794 70L636 70L479 70L321 69L164 66L7 63ZM18 61L173 65L328 67L483 68L639 68L794 68L939 66L949 78L794 79L639 78L483 80L328 78L173 77L18 73ZM2 71L154 73L306 76L458 76L610 78L762 77L891 75L914 88L762 87L610 88L458 89L306 87L154 85L2 81Z"/></svg></li>
+    </ul>
+    <div id="loading-status" role="status"></div>
+    <div id="loading-hint">
+      <span lang="en">Ready or not, here I come! You can not be ready tho. Everywhere is here, with nowhere to hide.</span>
+      <span lang="tr">Önüm arkam sağım solum sobe değil, aynı yere çıkıyor. Burada saklanacak yer maalesef yok.</span>
+    </div>
   </div>
 
   <script type="module" src="/src/main.ts"></script>

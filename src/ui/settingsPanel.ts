@@ -1,10 +1,10 @@
-import { lang, onLangChange, setLang, t, type Lang, type Localized } from '../content/i18n';
+import { lang, setLang, t, type Lang, type Localized } from '../content/i18n';
 import { UI } from '../content/ui';
 import { currentQuality, onQualityChange, type Graphics } from '../quality';
 import { onSettingsChange, resetSettings, setSetting, settings, type Settings } from './settings';
 
 /**
- * The settings panel.
+ * The settings.
  *
  * Rows are declared, not written out — every control is localized, and the
  * whole body is rebuilt on a language change rather than each row being taught
@@ -79,6 +79,19 @@ function groups(): Group[] {
       title: UI.groupView,
       rows: [
         {
+          kind: 'segmented',
+          label: UI.timeOfDay,
+          note: UI.timeAutoNote,
+          options: [
+            { value: 'auto', label: UI.timeAuto },
+            { value: 'day', label: UI.timeDay },
+            { value: 'sunset', label: UI.timeSunset },
+            { value: 'night', label: UI.timeNight },
+          ],
+          get: () => settings().timeOfDay,
+          set: (v) => setSetting('timeOfDay', v as Settings['timeOfDay']),
+        },
+        {
           kind: 'range',
           label: UI.fov,
           note: UI.fovNote,
@@ -144,6 +157,7 @@ function groups(): Group[] {
 }
 
 const liveNotes: Array<() => void> = [];
+let rowId = 0;
 
 function renderRow(row: Row): HTMLElement {
   const wrap = document.createElement('div');
@@ -151,14 +165,18 @@ function renderRow(row: Row): HTMLElement {
   line.className = 'set-row';
 
   const label = document.createElement('label');
+  const id = `set-${++rowId}`;
+  label.id = id;
   label.textContent = t(row.label);
   line.append(label);
 
   if (row.kind === 'toggle') {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'set-switch';
-    btn.setAttribute('role', 'switch');
+    btn.className = 'set-check';
+    btn.setAttribute('role', 'checkbox');
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13 10 19 20 5"/></svg>';
+    btn.setAttribute('aria-labelledby', id);
     const paint = () => btn.setAttribute('aria-checked', String(row.get()));
     btn.addEventListener('click', () => {
       row.set(!row.get());
@@ -172,23 +190,36 @@ function renderRow(row: Row): HTMLElement {
     value.className = 'set-value';
     const input = document.createElement('input');
     input.type = 'range';
+    input.setAttribute('aria-labelledby', id);
     input.min = String(row.min);
     input.max = String(row.max);
     input.step = String(row.step);
     input.value = String(row.get());
     value.textContent = row.format(row.get());
+    const fill = () => {
+      const k = (Number(input.value) - row.min) / (row.max - row.min);
+      input.style.setProperty('--fill', `${k * 100}%`);
+    };
     input.addEventListener('input', () => {
       const v = Number(input.value);
       row.set(v);
       value.textContent = row.format(v);
+      fill();
     });
+    fill();
     line.append(value, input);
   } else {
     const seg = document.createElement('div');
     seg.className = 'set-seg';
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-labelledby', id);
     const buttons: HTMLButtonElement[] = [];
     const paint = () => {
-      for (const b of buttons) b.classList.toggle('active', b.dataset.v === row.get());
+      for (const b of buttons) {
+        const active = b.dataset.v === row.get();
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', String(active));
+      }
     };
     for (const opt of row.options) {
       const b = document.createElement('button');
@@ -225,76 +256,39 @@ function renderRow(row: Row): HTMLElement {
   return wrap;
 }
 
-export interface SettingsPanel {
-  open(): void;
-  close(): void;
-  readonly isOpen: boolean;
-}
-
-export function createSettingsPanel(onVisibilityChange: (open: boolean) => void): SettingsPanel {
-  const root = document.getElementById('settings') as HTMLDivElement;
-  const body = document.getElementById('settings-body') as HTMLDivElement;
-  const title = document.getElementById('settings-title') as HTMLSpanElement;
-  const closeBtn = document.getElementById('settings-close') as HTMLButtonElement;
-  const resetBtn = document.getElementById('settings-reset') as HTMLButtonElement;
-  const openBtn = document.getElementById('settings-btn') as HTMLButtonElement;
-
+export function settingsPage(): HTMLElement {
+  const page = document.createElement('div');
+  page.className = 'set-page';
   const build = () => {
-    title.textContent = t(UI.settings);
-    resetBtn.textContent = t(UI.reset);
-    openBtn.setAttribute('aria-label', t(UI.settings));
-    body.replaceChildren();
     liveNotes.length = 0;
-    for (const group of groups()) {
-      const section = document.createElement('div');
-      section.className = 'set-group';
-      const h = document.createElement('h3');
-      h.textContent = t(group.title);
-      section.append(h);
-      for (const row of group.rows) section.append(renderRow(row));
-      body.append(section);
-    }
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'set-reset';
+    reset.textContent = t(UI.reset);
+    reset.addEventListener('click', () => {
+      resetSettings();
+      build();
+      page.querySelector<HTMLElement>('.set-reset')?.focus();
+    });
+    page.replaceChildren(
+      ...groups().map((group) => {
+        const section = document.createElement('section');
+        section.className = 'set-group';
+        const h = document.createElement('h3');
+        h.textContent = t(group.title);
+        section.append(h, ...group.rows.map(renderRow));
+        return section;
+      }),
+      reset,
+    );
   };
-
-  // Language is a row inside the panel, so switching it has to redraw the
-  // panel that is currently open and under the visitor's finger.
-  onLangChange(build);
   build();
-
-  const repaintNotes = () => {
-    for (const paint of liveNotes) paint();
-  };
-  onQualityChange(repaintNotes);
-  addEventListener('resize', repaintNotes);
-  onSettingsChange(repaintNotes);
-
-  let open = false;
-  const setOpen = (v: boolean) => {
-    if (open === v) return;
-    open = v;
-    root.hidden = !v;
-    if (v) document.exitPointerLock?.();
-    onVisibilityChange(v);
-  };
-
-  openBtn.addEventListener('click', () => setOpen(true));
-  closeBtn.addEventListener('click', () => setOpen(false));
-  root.addEventListener('click', (e) => {
-    if (e.target === root) setOpen(false);
-  });
-  resetBtn.addEventListener('click', () => {
-    resetSettings();
-    build();
-  });
-  addEventListener('keydown', (e) => {
-    if (e.code === 'Escape' && open) setOpen(false);
-  });
-
-  return {
-    open: () => setOpen(true),
-    close: () => setOpen(false),
-    get isOpen() {
-      return open;
-    },
-  };
+  return page;
 }
+
+const repaintNotes = () => {
+  for (const paint of liveNotes) paint();
+};
+onQualityChange(repaintNotes);
+addEventListener('resize', repaintNotes);
+onSettingsChange(repaintNotes);

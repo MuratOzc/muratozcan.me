@@ -22,6 +22,7 @@ import {
   type HyperMaterialOptions,
   type HyperWorld,
 } from '../../engine';
+import { EMAIL, PROFILES } from '../../content/contact';
 import { L, t, onLangChange } from '../../content/i18n';
 import { isTouch } from '../../device';
 import { lathe, merge, pos, roundedRect, trace, type Part, type Point } from '../geometry';
@@ -43,7 +44,7 @@ interface LinkDef {
 const LINKS: LinkDef[] = [
   {
     id: 'email',
-    href: 'mailto:mr.muratozcan@gmail.com',
+    href: `mailto:${EMAIL}`,
     icon: 'email',
     name: 'Email',
     enamel: 0xb44a2c,
@@ -51,7 +52,7 @@ const LINKS: LinkDef[] = [
   },
   {
     id: 'linkedin',
-    href: 'https://www.linkedin.com/in/muratozc/',
+    href: PROFILES.linkedin,
     icon: 'linkedin',
     name: 'LinkedIn',
     enamel: 0x2c5f96,
@@ -59,7 +60,7 @@ const LINKS: LinkDef[] = [
   },
   {
     id: 'github',
-    href: 'https://github.com/MuratOzc/',
+    href: PROFILES.github,
     icon: 'github',
     name: 'GitHub',
     enamel: 0x535e6c,
@@ -67,7 +68,7 @@ const LINKS: LinkDef[] = [
   },
   {
     id: 'instagram',
-    href: 'https://www.instagram.com/murtileyto/',
+    href: PROFILES.instagram,
     icon: 'instagram',
     name: 'Instagram',
     enamel: 0x86408f,

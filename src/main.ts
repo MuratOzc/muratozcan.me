@@ -20,21 +20,21 @@ import {
   toUnits,
   type Poi,
 } from './world/placement';
-import { onLangChange, t } from './content/i18n';
-import { UI } from './content/ui';
 import { ProximityPanel } from './world/panel';
 import { setMuted } from './audio';
 import { buildLandmarks } from './world/landmarks';
-import { CLEAR_DAY, DAY } from './world/sky';
+import { CLEAR_DAY, DAY, setTimeOfDay, updateSky } from './world/sky';
+import { Journey } from './world/journey';
+import { buildSoundscape } from './world/soundscape';
+import { buildFlora } from './world/flora';
 import { buildSkeleton } from './world/skeleton';
 import { buildStations } from './world/stations';
-import { makeTextTexture } from './world/text';
-import { done as loadingDone, setHint, stage, waitForAssets } from './ui/loading';
-import { attachFullscreenButton } from './ui/fullscreen';
-import { attachOrientationHint } from './ui/orientation';
-import { createSettingsPanel } from './ui/settingsPanel';
+import { SIGN_FONT_READY, makeTextTexture } from './world/text';
+import { done as loadingDone, stage, waitForAssets } from './ui/loading';
+import { keepPageInStep } from './ui/page';
+import { createInterface } from './ui/interface';
 import { attachTouchControls } from './ui/touch';
-import { isTouch, onSettingsChange, settings } from './ui/settings';
+import { isTouch, onSettingsChange, resolvedTime, settings } from './ui/settings';
 import {
   Governor,
   PRESET,
@@ -68,10 +68,12 @@ const EYE_UNITS = 1;
 /** ...and in radians, which is what the engine wants. */
 const EYE_HEIGHT = EYE_UNITS * UNIT_SCALE;
 
+// Before the world: without WebGL the next lines throw, and this text is then all there is to read.
+keepPageInStep();
+
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const hud = document.getElementById('hud') as HTMLDivElement;
 const tests = document.getElementById('tests') as HTMLDivElement;
-const help = document.getElementById('help') as HTMLDivElement;
 
 const world = new HyperWorld({
   canvas,
@@ -212,11 +214,9 @@ function buildGround(): void {
       tile.rotation.y = yaw;
       tile.backdrop = true;
       tile.addGeometry(world.shared, chunk, {
-        color: 0x9cb47c,
-        ambient: 0.62,
-        mottleScale: 34,
-        mottleAmount: 0.3,
-        mottleHue: 0.7,
+        color: 0xffffff,
+        ambient: 0.6,
+        lawn: true,
         castShadow: false,
       });
       world.add(tile);
@@ -225,61 +225,51 @@ function buildGround(): void {
 }
 
 async function boot(): Promise<void> {
-  setHint(UI.loadingHint);
-  attachOrientationHint();
-  attachFullscreenButton();
 
-  await stage(UI.loadingWorld, 0.05);
+  await stage();
+  await Promise.race([SIGN_FONT_READY, new Promise((resolve) => setTimeout(resolve, 600))]);
   buildGround();
   world.compile();
 
   // ------------------------------------------------------------------- world
   // Structure only: the aisle, the arch, and the portrait far ahead. Detail
   // comes later.
-  await stage(UI.loadingStructure, 0.2);
+  await stage();
   const skeleton = buildSkeleton(world);
   world.compile();
 
-  await stage(UI.loadingStations, 0.4);
+  await stage();
   const stations = buildStations(world);
 
-  await stage(UI.loadingLandmarks, 0.65);
+  await stage();
   const landmarks = buildLandmarks(world);
+  const flora = buildFlora(world);
   world.compile();
 
   pois.push(...skeleton.pois, ...stations.pois, ...landmarks.pois);
   const panel = new ProximityPanel();
 
   // ---------------------------------------------------------------- controls
-  const controls = new Controls(world, canvas, {
+  const controls = new Controls(world, {
     eyeHeight: EYE_HEIGHT,
     // Multiples of eye height per second. A lap takes about 28 seconds.
     speed: 2.25,
-    pointerLock: !isTouch,
   });
   controls.reset();
+  const journey = new Journey(world, controls);
+  const listen = buildSoundscape(world, controls, journey);
   if (isTouch) {
     attachTouchControls(controls, canvas);
-    canvas.addEventListener(
-      'pointerdown',
-      () => setTimeout(() => help.classList.add('seen'), 8000),
-      { once: true },
-    );
   }
 
   addEventListener('resize', () => world.resize());
   addEventListener('orientationchange', () => world.resize());
 
   // ---------------------------------------------------------------- settings
-  const settingsPanel = createSettingsPanel((open) => {
-    controls.inputEnabled = !open;
-    if (open) controls.releaseInput();
-  });
+  const ui = createInterface(world, controls, journey, pois);
 
-  const paintHelp = () => {
-    help.textContent = t(isTouch ? UI.helpTouch : UI.helpDesktop);
-  };
-  onLangChange(paintHelp);
+  setTimeOfDay(resolvedTime(settings()), true);
+  updateSky(world, 0);
 
   const governor = new Governor();
   const timeFrame = (): Cost => {
@@ -292,13 +282,15 @@ async function boot(): Promise<void> {
   // Timing frames means nothing before warmUp has compiled the shaders.
   let warm = false;
   let graphics: Graphics | null = null;
+  const stillness = matchMedia('(prefers-reduced-motion: reduce)');
 
   onSettingsChange((s) => {
-    world.setFov(s.fov);
+    controls.fov = s.fov;
     controls.sensitivityScale = s.sensitivity;
     controls.invertLook = s.invertLook;
-    controls.headBob = s.headBob ? 0.018 : 0;
+    controls.headBob = s.headBob && !stillness.matches ? 0.014 : 0;
     setMuted(!s.sound);
+    setTimeOfDay(resolvedTime(s));
 
     if (s.graphics !== graphics) {
       graphics = s.graphics;
@@ -307,11 +299,8 @@ async function boot(): Promise<void> {
       governor.reset();
     }
 
-    if (s.showHelp && help.hidden) help.classList.remove('seen');
-    help.hidden = !s.showHelp;
     hud.hidden = !s.showDetails;
     tests.hidden = !s.showTests;
-    paintHelp();
   });
 
   // -------------------------------------------------------------- self tests
@@ -325,10 +314,12 @@ async function boot(): Promise<void> {
   (window as unknown as Record<string, unknown>).demo = {
     world,
     controls,
-    settingsPanel,
+    ui,
     pois,
     stations,
     skeleton,
+    journey,
+    setTimeOfDay,
     GyroVector,
     Vector3,
     HyperObject,
@@ -365,7 +356,8 @@ async function boot(): Promise<void> {
     },
   };
 
-  await waitForAssets(UI.loadingTextures, 0.65, 0.92);
+  await stage();
+  await waitForAssets();
 
   // -------------------------------------------------------------------- loop
   let last = performance.now();
@@ -378,7 +370,7 @@ async function boot(): Promise<void> {
   function frame(now: number) {
     const started = performance.now();
     const elapsed = (now - last) / 1000;
-    const dt = Math.min(elapsed, 0.1);
+    const dt = Math.max(0, Math.min(elapsed, 0.1));
     last = now;
     acc += dt;
     frames++;
@@ -388,12 +380,16 @@ async function boot(): Promise<void> {
       frames = 0;
     }
 
+    journey.update(dt);
     controls.update(dt);
+    listen(dt);
+    updateSky(world, dt);
     for (const watcher of stations.watchers) watcher.update(world.worldGV, dt);
     for (const tick of stations.tickers) tick(world.worldGV, dt);
     for (const tick of landmarks.tickers) tick(world.worldGV, dt);
+    for (const tick of flora.tickers) tick(world.worldGV, dt);
     world.render();
-    panel.update(pois, world.worldGV, dt);
+    ui.update(panel.update(journey.active ? [] : pois, world.worldGV), dt);
 
     if (!hud.hidden) {
       hud.innerHTML =
@@ -404,7 +400,7 @@ async function boot(): Promise<void> {
         `<b>from spawn</b> ${toUnits(world.distanceFromOrigin()).toFixed(2)} u  (max ${toUnits(Math.PI).toFixed(1)} at the antipode)\n` +
         `<b>walked</b>    ${toUnits(controls.distanceWalked).toFixed(1)} u  = ${(controls.distanceWalked / (2 * Math.PI)).toFixed(2)} laps\n` +
         `<b>height</b>    ${toUnits(controls.height).toFixed(2)} u  (${(controls.height / EYE_HEIGHT).toFixed(2)}x eye)\n` +
-        `<b>mode</b>      ${controls.mode}${controls.isLocked || isTouch ? '' : '  — click to look'}\n` +
+        `<b>mode</b>      ${controls.mode}  ·  mouse ${controls.mouseLook}\n` +
         `<b>objects</b>   ${objectCount} placed, ${pois.length} labelled\n` +
         // Diagnostics for the camera-jump report: if a jump happens and the
         // spike count does not move, the cause is something other than a bad
@@ -421,12 +417,17 @@ async function boot(): Promise<void> {
   // One full frame drawn before the curtain lifts, so the first thing anyone
   // sees is the world and not a flash of clear colour.
   world.compile();
-  await stage(UI.loadingFirstFrame, 0.97);
+  await stage();
   // Unculled, so every program, buffer and texture reaches the GPU now and
   // not as a hitch the first time each thing walks into view.
   world.warmUp();
   warm = true;
   if (graphics === 'auto') calibrate(timeFrame);
+  if (!location.search.includes('nointro')) {
+    ui.beginIntro();
+    void journey.intro();
+  }
+  controls.update(0);
   world.render();
   requestAnimationFrame(frame);
   loadingDone();

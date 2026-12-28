@@ -58,6 +58,10 @@ layout(std140) uniform World {
   vec4 wHorizon;
   vec4 wZenith;
   vec4 wGlow;
+  mat4 uToWorld;
+  vec4 wHour;
+  vec4 wMiddle;
+  vec4 wLanterns;
 };
 #define uK wSpace.x
 #define uUnitScale wSpace.y
@@ -77,6 +81,9 @@ layout(std140) uniform World {
 #define uShadowSoft wZenith.w
 #define uSunGlow wGlow.rgb
 #define uShadowMaxWDot wGlow.w
+#define uNight wHour.x
+#define uAloft wHour.y
+#define uFogMiddle wMiddle.rgb
 
 uniform float uTanKHeight;
 
@@ -133,8 +140,23 @@ const HYPER_LIFT = /* glsl */ `
   p /= sqrt(uK * (uK + dot(p, p))) + 1.0;
 `;
 
+const AIR = /* glsl */ `
+vec3 airColour(vec3 view) {
+  float up = clamp(view.y, 0.0, 1.0);
+  float toSun = 0.5 + 0.5 * dot(view, uLightDir);
+  float wide = toSun * toSun;
+  wide *= wide;
+  float glow = wide * wide;
+  glow *= glow;
+  vec3 horizon = uFogHorizon + uSunGlow * (0.3 * wide * exp(-3.0 * up));
+  // Only ever a broad glow: the light is fixed to the viewer, and a disc would visibly walk with you.
+  vec3 air = mix(horizon, uFogMiddle, smoothstep(0.0, 0.4, up));
+  return mix(air, uFogZenith, smoothstep(0.25, 0.9, up)) + uSunGlow * (0.22 * glow);
+}
+`;
+
 // Both stages sample it, so both declare it the same way.
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
 #ifdef USE_NOISE
 uniform lowp sampler3D uNoise;
 
@@ -143,11 +165,24 @@ float vnoise(vec3 x) {
   vec3 i = floor(x);
   vec3 f = fract(x);
   f = f * f * (3.0 - 2.0 * f);
-  return texture(uNoise, (i + f + 0.5) * NOISE_TEXEL).r;
+  #ifdef NOISE_FLAT
+    return textureLod(uNoise, (i + f + 0.5) * NOISE_TEXEL, 0.0).r;
+  #else
+    return texture(uNoise, (i + f + 0.5) * NOISE_TEXEL).r;
+  #endif
 }
 
 float fbm(vec3 p) {
   return 0.5 * vnoise(p) + 0.3 * vnoise(p * 2.17) + 0.2 * vnoise(p * 4.61);
+}
+
+// g is the unit vector of a ground point, (x, z, w) on the 3-sphere.
+vec3 lawnColour(vec3 g) {
+  float broad = 0.65 * vnoise(g * 5.1 + 1.7) + 0.35 * vnoise(g * 14.3 + 5.0);
+  float dry = 0.6 * vnoise(g * 8.7 + 21.0) + 0.4 * vnoise(g * 29.0 + 11.0);
+  vec3 c = mix(vec3(0.15, 0.36, 0.14), vec3(0.275, 0.435, 0.13), smoothstep(0.28, 0.5, broad));
+  c = mix(c, vec3(0.45, 0.505, 0.16), smoothstep(0.5, 0.74, broad));
+  return mix(c, vec3(0.53, 0.43, 0.19), 0.6 * smoothstep(0.58, 0.78, dry));
 }
 #endif
 `;
@@ -176,6 +211,39 @@ out vec2 vUv;
 out float vWDot;
 out vec4 vTint;
 out vec4 vView;
+
+#ifdef USE_LANTERNS
+out float vLantern;
+
+// wLanterns, in radians: first pair along the path, gap between pairs, distance to either side, height.
+float lanternLight(vec4 here, vec3 chart, vec3 n) {
+  float along = atan(-here.z, here.w);
+  if (along < 0.5 * (13.0 * wLanterns.y - 6.2831853) + wLanterns.x - 0.5 * wLanterns.y) along += 6.2831853;
+  float first = wLanterns.x + clamp(floor((along - wLanterns.x) / wLanterns.y), 0.0, 11.0) * wLanterns.y;
+  float sum = 0.0;
+  // The strings of bulbs over the two places furthest from the path.
+  if (abs(here.x) > 0.75) {
+    vec4 to = transpose(uToWorld) * (vec4(sign(here.x) * cos(1.7 * uUnitScale), sin(1.7 * uUnitScale), 0.0, 0.0) - here);
+    float d2 = dot(to, to) / (uUnitScale * uUnitScale);
+    vec3 dir = normalize(to.xyz - chart * to.w);
+    return 1.5 * (0.35 + 0.65 * max(dot(n, dir), 0.0)) / (1.0 + 0.16 * d2) * smoothstep(42.0, 9.0, d2);
+  }
+  for (int i = 0; i < 4; i++) {
+    float a = first + (i < 2 ? 0.0 : wLanterns.y);
+    float side = (i & 1) == 0 ? wLanterns.z : -wLanterns.z;
+    vec4 lamp = vec4(cos(wLanterns.w) * vec3(sin(side), 0.0, -cos(side) * sin(a)), cos(wLanterns.w) * cos(side) * cos(a));
+    lamp.y = sin(wLanterns.w);
+    vec4 to = transpose(uToWorld) * (lamp - here);
+    float d2 = dot(to, to) / (uUnitScale * uUnitScale);
+    vec3 dir = normalize(to.xyz - chart * to.w);
+    sum += (0.35 + 0.65 * max(dot(n, dir), 0.0)) / (1.0 + 0.32 * d2) * smoothstep(42.0, 9.0, d2);
+  }
+  return sum;
+}
+#endif
+#ifdef USE_LAWN
+out vec3 vGround;
+#endif
 
 #ifdef USE_SURFACE
 in vec3 aSurface;
@@ -234,6 +302,16 @@ void main() {
 
   float w_dot = dot(p, p);
   vWDot = w_dot;
+
+#ifdef USE_NOISE
+  vec4 world = uToWorld * (vec4(2.0 * p, 1.0 - w_dot) / (1.0 + w_dot));
+  #ifdef USE_LANTERNS
+    vLantern = uNight > 0.0 ? lanternLight(world, p, normalize(n)) : 0.0;
+  #endif
+  #ifdef USE_LAWN
+    vGround = world.xzw;
+  #endif
+#endif
 
 #ifdef USE_SHADOWMAP
   // Light-space position, taken BEFORE the hemisphere inversion: the shadow
@@ -315,9 +393,19 @@ void main() {
 }
 `;
 
-export const HYPER_FRAGMENT = NOISE + /* glsl */ `
+export const HYPER_FRAGMENT = NOISE + AIR + /* glsl */ `
 uniform vec3 uColor;
 uniform float uAmbient;
+
+#ifdef USE_EMISSIVE
+uniform vec2 uEmissive;
+#endif
+#ifdef USE_LANTERNS
+in float vLantern;
+#endif
+#ifdef USE_LAWN
+in vec3 vGround;
+#endif
 
 #ifdef USE_GRID
 uniform float uGridScale;
@@ -359,16 +447,6 @@ in vec4 vTint;
 in vec4 vView;
 
 layout(location = 0) out vec4 fragColor;
-
-vec3 shoulder(vec3 c) {
-  const float knee = 0.72;
-  vec3 over = max(c - knee, 0.0) / (1.0 - knee);
-  return min(c, knee) + (1.0 - knee) * over / (1.0 + over);
-}
-
-float grain(vec2 p) {
-  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}
 
 
 #ifdef USE_SHADOWMAP
@@ -421,18 +499,17 @@ void main() {
   // w_dot is not monotonic in distance the way it is when K <= 0.
   float fog_a;
   if (uK > 0.5) {
-    fog_a = uFogDensity * w_dot / (2.0 + uK * w_dot);
-    fog_a *= fog_a;
-    fog_a *= fog_a;
-    // w/(1+w) is sin^2 of half the geodesic distance.
-    fog_a = 1.0 - (1.0 - fog_a) * exp(-uHaze * w_dot / (1.0 + w_dot));
+    float away = w_dot / (1.0 + w_dot);
+    fog_a = 1.0 - (1.0 - uFogDensity * away * away * away) * exp(-uHaze * away);
   } else {
     fog_a = uFogDensity * (1.0 - max(1.0 - uFogInvDist * w_dot, 0.0));
   }
 
   vec3 n = normalize(vNormal);
   vec3 view = normalize(vView.xyz);
-  float ndl = dot(n, uLightDir);
+  // The ground curls overhead, and one fixed direction would leave the far side of the world dark.
+  float inward = 0.7 * max(uAloft, smoothstep(0.5, 0.85, w_dot / (1.0 + w_dot)));
+  float ndl = dot(n, normalize(mix(uLightDir, -view, inward)));
   float direct = clamp((ndl + 0.25) / 1.25, 0.0, 1.0);
 
   // Shadow scales the DIRECT light only; the ambient floor below is what a
@@ -448,11 +525,38 @@ void main() {
   float unlit = smoothstep(0.85, 1.0, ambient);
   float open = mix(0.6, 1.0, smoothstep(0.0, 0.7, vView.w));
   open = mix(open, 1.0, clamp(n.y, 0.0, 1.0));
-  vec3 light = ambient * open * mix(uGroundLight, uSkyLight, 0.5 + 0.5 * n.y)
-             + (1.0 - ambient) * direct * uSunColor;
-  light = mix(light, vec3(1.0), unlit);
+  vec3 light = ambient * open * mix(uGroundLight, uSkyLight, mix(0.5 + 0.5 * n.y, 1.0, inward));
+  vec3 sunlight = (1.0 - ambient) * direct * uSunColor * mix(vec3(1.12, 0.94, 0.8), vec3(1.0), smoothstep(0.0, 0.8, direct));
+  #ifdef USE_LANTERNS
+    #ifdef USE_NIGHT_LIFT
+      light *= 1.0 + 0.95 * uNight;
+      sunlight *= 1.0 + 0.95 * uNight;
+    #endif
+    light += vec3(0.98, 0.6, 0.27) * (uNight * vLantern);
+  #endif
+  fog_a *= 1.0 - 0.35 * unlit;
+  float strength = 1.0;
+  #ifdef USE_EMISSIVE
+    strength = mix(uEmissive.x, uEmissive.y, uNight);
+    fog_a *= 1.0 - 0.5 * unlit * clamp(strength - 1.0, 0.0, 1.0);
+  #endif
+  light = mix(light, vec3(strength), unlit);
 
   vec3 base = uColor * vTint.rgb;
+  #ifdef USE_LAWN
+    vec3 g = normalize(vGround);
+    base *= lawnColour(g);
+    #ifndef TOP_HEMISPHERE
+      float footprint = length(fwidth(vGround)) * 380.0;
+      float near = 1.0 - smoothstep(0.35, 1.3, footprint);
+      if (near > 0.0) {
+        float blades = vnoise(g * vec3(620.0, 130.0, 330.0)) + vnoise(g * vec3(170.0, 560.0, 290.0) + 9.0);
+        base *= 1.0 + near * 0.3 * (blades - 1.0);
+      }
+      float clump = vnoise(g * 95.0) + 0.6 * vnoise(g * 41.0 + 4.0) - 0.8;
+      base *= 1.0 + 0.22 * clump * (1.0 - smoothstep(1.4, 5.0, footprint));
+    #endif
+  #endif
   float alpha = 1.0;
   #ifdef USE_MAP
     // Cutout rather than blending. Sorting transparent surfaces would have to
@@ -489,11 +593,21 @@ void main() {
     const float gloss = 0.0;
   #endif
 
-  vec3 col = base * light;
+  vec3 lit = base * sunlight;
+  lit /= 1.0 + 1.4 * max(max(lit.r, max(lit.g, lit.b)) - 0.8, 0.0);
+  vec3 col = base * light + lit;
   float rim = 1.0 - abs(dot(n, view));
   rim *= rim;
   rim *= rim;
-  col += base * uSkyLight * (0.35 * rim * (1.0 - unlit) * (1.0 - gloss));
+  float against = max(dot(view, uLightDir), 0.0);
+  col += base * (uSkyLight * 0.35 + uSunColor * (0.6 * against * against * sunlit)) * (rim * (1.0 - unlit) * (1.0 - gloss));
+  #ifdef USE_NIGHT_LIFT
+    col += uSkyLight * (0.3 * uNight * rim * (1.0 - unlit));
+  #endif
+  #ifdef USE_SWAY
+    float through = against * against * sunlit;
+    col += base * vec3(1.15, 1.0, 0.5) * uSunColor * (0.28 * through * (1.0 - unlit));
+  #endif
 
   #ifdef USE_SURFACE
     col *= 1.0 - 0.7 * metal;
@@ -543,18 +657,8 @@ void main() {
     col *= mix(vec3(1.0), drift, uMottleHue);
   #endif
 
-  float sunward = max(dot(view, uLightDir), 0.0);
-  float glow = sunward * sunward;
-  glow *= glow;
-  glow *= glow;
-  vec3 air = mix(uFogHorizon, uFogZenith, pow(clamp(view.y, 0.0, 1.0), 0.75));
-  // Only ever a broad glow. The light is fixed to the viewer, not the world,
-  // and a disc in the sky makes it plain that the sun walks with you.
-  air += uSunGlow * (0.3 * glow);
-
-  col = mix(shoulder(col), air, fog_a);
-  // Half a code value of noise, or the sky's gradients band in eight bits.
-  col += (grain(gl_FragCoord.xy) - 0.5) / 255.0;
+  // Unbounded highlights would alias along every edge when the samples are averaged.
+  col = mix(min(col, vec3(8.0)), airColour(view), fog_a);
   fragColor = vec4(col, alpha);
 }
 `;

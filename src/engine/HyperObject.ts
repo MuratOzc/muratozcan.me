@@ -273,6 +273,9 @@ function batchKey(parent: Object3D, opts: HyperMaterialOptions): string {
     opts.gridWidth ?? '',
     opts.gridFade ?? '',
     opts.sway ?? 0,
+    opts.emissive ?? 1,
+    opts.emissiveNight ?? '',
+    opts.lawn ? 1 : 0,
     hasSurface(opts) ? 1 : 0,
     (opts.mottleAmount ?? 0) > 0
       ? `${opts.mottleScale ?? ''}/${opts.mottleAmount}/${opts.mottleHue ?? 0}`
@@ -711,7 +714,7 @@ export class HyperObject extends Group implements ViewBall {
     if (parent !== this) this.hasMovingParts = true;
     this.sway = Math.max(this.sway, opts.sway ?? 0);
 
-    const mats = createHyperMaterials(shared, this.placement, opts);
+    const mats = createHyperMaterials(shared, this.placement, { nightLift: true, ...opts });
     this.materials.push(...mats);
     // The shadow-pass twin: same geometry, same parent (so animated child
     // nodes cast moving shadows via the inherited modelMatrix), but a

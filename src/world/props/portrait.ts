@@ -8,7 +8,7 @@ import {
   type Texture,
 } from 'three';
 import { RoundedBoxGeometry } from '../geometry';
-import { HyperObject, type GyroVector, type HyperWorld } from '../../engine';
+import { HyperObject, type GyroVector, type HyperMaterial, type HyperWorld } from '../../engine';
 import { L } from '../../content/i18n';
 import { merge } from '../geometry';
 import { units, type Poi } from '../placement';
@@ -40,7 +40,7 @@ const CELL_W = 10;
 const CELL_H = 20;
 
 const INK = '#23282e';
-const FRAME = 0x14171a;
+const FRAME = 0xd9a95c;
 
 /** Height of the print, in authored units. The viewer is 1 unit tall. */
 const PRINT_H = 0.9;
@@ -50,6 +50,31 @@ const BAR = 0.045;
 const GAP = 0.11;
 /** How high the print's bottom edge hangs above the ground. */
 const HOVER = 0.52;
+
+/**
+ * Always dark ink, since light glyphs would turn the face into its own negative. By day it hangs on nothing
+ * at all up close, at night on a faint moonlit sheet. From the far side of the world, where spawn is, haze
+ * would swallow it: there the glyphs thicken and the sheet comes up behind them.
+ */
+const PRINT = /* glsl */ `
+  float dark = smoothstep(0.45, 0.85, uNight);
+  vec3 ink = vec3(0.02, 0.03, 0.05);
+  vec3 veil = mix(airColour(view) * 1.12 + 0.08, vec3(0.84, 0.79, 0.71), dark);
+  float glyph = min(1.0, alpha * mix(1.0, 1.55, far));
+  float sheet = mix(0.5 * far, mix(0.2, 0.74, far), dark);
+  float cover = glyph + sheet * (1.0 - glyph);
+  vec3 shown = mix(ink, mix(airColour(view), veil, dark), fog_a * mix(1.0, 0.2, far));
+  fragColor = vec4(mix(veil, shown, glyph / max(cover, 1e-4)), cover);
+`;
+
+function finish(material: HyperMaterial, last: string): void {
+  const source = material.fragmentShader;
+  material.fragmentShader = source.replace(
+    'fragColor = vec4(col, alpha);',
+    () => `float far = smoothstep(0.8, 3.5, w_dot);\n${last}`,
+  );
+  if (material.fragmentShader === source) throw new Error('portrait: the last line of the engine fragment shader has changed');
+}
 
 /**
  * The art, painted at one glyph per cell on a transparent ground.
@@ -73,6 +98,9 @@ function makePortraitTexture(): { texture: Texture; aspect: number } {
   ctx.font = `100px ${MONO}`;
   ctx.font = `${(CELL_W / ctx.measureText('@').width) * 100}px ${MONO}`;
 
+  // Never quite clear: the shader drops texels with no alpha at all, and the veil in PRINT would be full of holes.
+  ctx.fillStyle = 'rgba(35, 40, 46, 0.012)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = INK;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -127,10 +155,13 @@ export function buildPortrait(
   const lintel = new RoundedBoxGeometry(openW + BAR * 2, BAR, BAR, 3, 0.008);
   lintel.translate(0, openTop + BAR / 2, 0);
   bars.push(lintel);
-  object.addGeometry(world.shared, merge(bars), {
+  const frame = object.addLiveGeometry(world.shared, merge(bars), {
     color: FRAME,
-    ambient: 0.45,
+    ambient: 0.55,
+    gloss: 0.4,
+    metal: 0.2,
   });
+  for (const m of frame) finish(m, 'fragColor = vec4(mix(min(col, vec3(8.0)), airColour(view), fog_a * mix(1.0, 0.6, far)), alpha);');
 
   // The print. Double-sided rather than two back-to-back planes: a second plane
   // would show its own mirrored glyphs through the gaps in the first. The back
@@ -138,7 +169,7 @@ export function buildPortrait(
   // same picture.
   const face = new PlaneGeometry(printW, PRINT_H, 1, 1);
   face.translate(0, HOVER + PRINT_H / 2, 0);
-  object.addGeometry(world.shared, face, {
+  const print = object.addLiveGeometry(world.shared, face, {
     map: texture,
     color: 0xffffff,
     // Flat out. At 1.0 the shader's diffuse term cancels entirely, which is what
@@ -154,6 +185,7 @@ export function buildPortrait(
     castShadow: false,
     receiveShadow: false,
   });
+  for (const m of print) finish(m, PRINT);
 
   world.add(object);
 

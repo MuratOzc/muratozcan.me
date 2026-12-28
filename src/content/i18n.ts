@@ -25,24 +25,11 @@ export function L(en: string, tr: string): Localized {
 
 const STORAGE_KEY = 'muratozcan.me:lang';
 
-function initial(): Lang {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === 'en' || saved === 'tr') return saved;
-  } catch {
-    // Private browsing; default silently.
-  }
-  return navigator.language?.toLowerCase().startsWith('tr') ? 'tr' : 'en';
-}
+const page = typeof document === 'undefined' ? null : document.documentElement;
 
-let current: Lang = initial();
+/** The script at the top of index.html has already chosen, from the address, the saved choice and the browser. */
+let current: Lang = page?.lang === 'tr' ? 'tr' : 'en';
 const listeners = new Set<(l: Lang) => void>();
-
-// CSS text-transform takes its casing rules from this: without it Turkish i is capitalised to I, not İ.
-function markDocument(): void {
-  document.documentElement.lang = current;
-}
-markDocument();
 
 export function lang(): Lang {
   return current;
@@ -61,7 +48,8 @@ export function upper(s: string): string {
 export function setLang(l: Lang): void {
   if (l === current) return;
   current = l;
-  markDocument();
+  // CSS text-transform takes its casing rules from this: without it Turkish i is capitalised to I, not İ.
+  if (page) page.lang = l;
   try {
     localStorage.setItem(STORAGE_KEY, l);
   } catch {

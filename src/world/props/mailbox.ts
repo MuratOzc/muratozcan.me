@@ -15,9 +15,9 @@ import {
   type HyperWorld,
 } from '../../engine';
 import { across, aimed, box, grained, lathe, merge, moved, pos, type Part, type Point } from '../geometry';
+import { EMAIL } from '../../content/contact';
 import { localizedCanvasTexture, shrinkToFit } from '../text';
 
-const EMAIL = 'mr.muratozcan@gmail.com';
 const HOUSE_NUMBER = '10';
 
 /** The concrete the post stands in. The paving in contact.ts leaves this cell open. */

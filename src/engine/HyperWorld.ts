@@ -1,18 +1,15 @@
 import {
-  Camera,
   DepthTexture,
-  GLSL3,
+  HalfFloatType,
   LessEqualCompare,
   LinearFilter,
-  Mesh,
-  NearestFilter,
+  Matrix4,
   NoColorSpace,
   OrthographicCamera,
   PerspectiveCamera,
-  PlaneGeometry,
   Quaternion,
   Scene,
-  ShaderMaterial,
+  UnsignedByteType,
   UnsignedIntType,
   Vector2,
   Vector3,
@@ -21,6 +18,8 @@ import {
 } from 'three';
 import { HM, setGeometry, type Curvature } from './math/curvature';
 import { GyroVector } from './math/gyrovector';
+import { mobiusAdd } from './math/mobius';
+import { Finish, type Grade } from './Finish';
 import { HyperObject, SHADOW_LAYER, type ViewBall } from './HyperObject';
 import { createSharedUniforms, type SharedUniforms } from './HyperMaterial';
 
@@ -42,17 +41,18 @@ export interface HyperWorldOptions {
 type RGB = [number, number, number];
 
 /** Colours are multipliers in the space the shader writes to the screen, not sRGB hex. */
-export interface Atmosphere {
+export interface Atmosphere extends Grade {
   sunDirection: RGB;
   sun: RGB;
   skyLight: RGB;
   groundLight: RGB;
   horizon: RGB;
+  middle: RGB;
   zenith: RGB;
   sunGlow: RGB;
   fogDensity: number;
   haze: number;
-  vignette: number;
+  night: number;
 }
 
 export interface RenderQuality {
@@ -71,6 +71,7 @@ export interface RenderQuality {
    */
   shadowExtent: number;
   softShadows: boolean;
+  bloom: boolean;
   /** Seconds that callers of `renderView` should leave between passes. */
   auxInterval: number;
 }
@@ -82,6 +83,7 @@ const DEFAULT_QUALITY: RenderQuality = {
   shadowMapSize: 2048,
   shadowExtent: 0.7,
   softShadows: true,
+  bloom: true,
   auxInterval: 0.1,
 };
 
@@ -172,9 +174,8 @@ export class HyperWorld {
    * to resolve.
    */
   private viewTarget: WebGLRenderTarget;
-  private blitScene = new Scene();
-  private blitCamera = new Camera();
-  private blitMaterial: ShaderMaterial;
+  private readonly hdr: boolean;
+  private finishing: Finish;
   private drawingBuffer = new Vector2();
 
   constructor(opts: HyperWorldOptions) {
@@ -201,35 +202,10 @@ export class HyperWorld {
     // syncMatrices does this instead, for the objects that survive culling.
     this.scene.matrixWorldAutoUpdate = false;
 
+    const has = this.renderer.extensions;
+    this.hdr = has.has('EXT_color_buffer_float') || has.has('EXT_color_buffer_half_float');
     this.viewTarget = this.makeViewTarget();
-
-    this.blitMaterial = new ShaderMaterial({
-      glslVersion: GLSL3,
-      uniforms: { uView: { value: this.viewTarget.texture }, uVignette: { value: 0 } },
-      depthTest: false,
-      depthWrite: false,
-      vertexShader: /* glsl */ `
-        out vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = vec4(position.xy, 0.0, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform sampler2D uView;
-        uniform float uVignette;
-        in vec2 vUv;
-        layout(location = 0) out vec4 fragColor;
-        void main() {
-          vec2 q = vUv - 0.5;
-          float edge = smoothstep(0.12, 0.62, dot(q, q));
-          fragColor = vec4(texture(uView, vUv).rgb * (1.0 - uVignette * edge), 1.0);
-        }
-      `,
-    });
-    const quad = new Mesh(new PlaneGeometry(2, 2), this.blitMaterial);
-    quad.frustumCulled = false;
-    this.blitScene.add(quad);
+    this.finishing = new Finish(this.renderer, this.hdr);
 
     this.shared = createSharedUniforms();
     this.shared.uFogInvDist.value = opts.fogInvDist ?? 1.0;
@@ -268,11 +244,13 @@ export class HyperWorld {
     s.uSkyLight.value.fromArray(a.skyLight);
     s.uGroundLight.value.fromArray(a.groundLight);
     s.uFogHorizon.value.fromArray(a.horizon);
+    s.uFogMiddle.value.fromArray(a.middle);
     s.uFogZenith.value.fromArray(a.zenith);
     s.uSunGlow.value.fromArray(a.sunGlow);
     s.uFogDensity.value = a.fogDensity;
     s.uHaze.value = a.haze;
-    this.blitMaterial.uniforms.uVignette.value = a.vignette;
+    s.uNight.value = a.night;
+    this.finishing.setGrade(a);
     this.setLightDirection(scratchDir.fromArray(a.sunDirection));
   }
 
@@ -292,15 +270,15 @@ export class HyperWorld {
   private makeViewTarget(): WebGLRenderTarget {
     const target = new WebGLRenderTarget(1, 1, {
       samples: this.quality.samples,
+      type: this.hdr ? HalfFloatType : UnsignedByteType,
       depthBuffer: true,
       stencilBuffer: false,
     });
-    // Sampled and written back untouched. A raw GLSL3 shader gets no colour
-    // management injected, so leaving the texture unmanaged makes the blit an
-    // exact copy rather than a decode/encode round trip.
+    // A raw GLSL3 shader gets no colour management injected, so the texture
+    // has to be left unmanaged or it is decoded on the way in.
     target.texture.colorSpace = NoColorSpace;
-    target.texture.minFilter = NearestFilter;
-    target.texture.magFilter = NearestFilter;
+    target.texture.minFilter = LinearFilter;
+    target.texture.magFilter = LinearFilter;
     return target;
   }
 
@@ -314,10 +292,10 @@ export class HyperWorld {
     if (next.samples !== prev.samples) {
       const old = this.viewTarget;
       this.viewTarget = this.makeViewTarget();
-      // The uniform holds the texture, not the target.
-      this.blitMaterial.uniforms.uView.value = this.viewTarget.texture;
       old.dispose();
     }
+    this.finishing.bloom = next.bloom;
+    this.finishing.smooth = next.samples === 0;
 
     if (this.shadowTarget) {
       // The materials keep their USE_SHADOWMAP define either way — dropping it
@@ -367,6 +345,7 @@ export class HyperWorld {
     // buffer rather than the CSS size.
     this.renderer.getDrawingBufferSize(this.drawingBuffer);
     this.viewTarget.setSize(this.drawingBuffer.x, this.drawingBuffer.y);
+    this.finishing.setSize(this.drawingBuffer.x, this.drawingBuffer.y);
   }
 
   private cull(camera: PerspectiveCamera, main: boolean): void {
@@ -474,6 +453,7 @@ export class HyperWorld {
     this.shared.uK.value = HM.K;
     this.shared.uUnitScale.value = HM.unitScale;
     this.shared.uTime.value = performance.now() / 1000;
+    this.turnToWorld(this.shared.uToWorld.value);
     for (const obj of this.objects) obj.place(this.worldGV);
 
     // Drawn when shadows are on, and once more after any reallocation even if
@@ -495,8 +475,21 @@ export class HyperWorld {
 
     this.renderer.setRenderTarget(this.viewTarget);
     this.renderer.render(this.scene, this.camera);
-    this.renderer.setRenderTarget(null);
-    this.renderer.render(this.blitScene, this.blitCamera);
+    this.finishing.render(this.viewTarget.texture, this.drawingBuffer.x, this.drawingBuffer.y);
+  }
+
+  private turnToWorld(out: Matrix4): void {
+    const e = out.elements;
+    for (let axis = 0; axis < 4; axis++) {
+      scratchDir.set(+(axis === 0), +(axis === 1), +(axis === 2));
+      mobiusAdd(this.worldGV.vec, scratchDir, scratchDir).applyQuaternion(this.worldGV.gyr);
+      const r2 = scratchDir.lengthSq();
+      const s = 1 / (1 + r2);
+      e[axis] = 2 * scratchDir.x * s;
+      e[4 + axis] = 2 * scratchDir.y * s;
+      e[8 + axis] = 2 * scratchDir.z * s;
+      e[12 + axis] = (1 - r2) * s;
+    }
   }
 
   /** Blocks until the GPU has drawn everything submitted. */

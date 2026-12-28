@@ -1,11 +1,13 @@
 import {
   Color,
   GLSL3,
+  MathUtils,
   Matrix3,
   Matrix4,
   ShaderMaterial,
   Uniform,
   UniformsGroup,
+  Vector2,
   Vector3,
   Vector4,
   type Side,
@@ -33,6 +35,7 @@ export interface SharedUniforms {
   uSkyLight: { value: Vector3 };
   uGroundLight: { value: Vector3 };
   uFogHorizon: { value: Vector3 };
+  uFogMiddle: { value: Vector3 };
   uFogZenith: { value: Vector3 };
   uSunGlow: { value: Vector3 };
   uFogDensity: { value: number };
@@ -47,6 +50,9 @@ export interface SharedUniforms {
   uShadowTexel: { value: number };
   uShadowSoft: { value: number };
   uShadowMaxWDot: { value: number };
+  uToWorld: { value: Matrix4 };
+  uNight: { value: number };
+  uLanterns: { value: Vector4 };
   /**
    * Compile-time flag, not a uniform: materials built while this is true are
    * compiled with shadow sampling, and objects grow a depth-pass twin. Set by
@@ -59,8 +65,8 @@ export interface SharedUniforms {
 }
 
 export function createSharedUniforms(): SharedUniforms {
-  const [space, light, sun, sky, ground, horizon, zenith, glow] = Array.from(
-    { length: 8 },
+  const [space, light, sun, sky, ground, horizon, zenith, glow, hour, middle] = Array.from(
+    { length: 10 },
     () => new Vector4(),
   );
   const block = new UniformsGroup();
@@ -74,6 +80,7 @@ export function createSharedUniforms(): SharedUniforms {
     uSkyLight: { value: new Vector3(1, 1, 1) },
     uGroundLight: { value: new Vector3(1, 1, 1) },
     uFogHorizon: { value: new Vector3(0.72, 0.79, 0.86) },
+    uFogMiddle: { value: new Vector3(0.72, 0.79, 0.86) },
     uFogZenith: { value: new Vector3(0.72, 0.79, 0.86) },
     uSunGlow: { value: new Vector3(0, 0, 0) },
     uFogDensity: { value: 1.0 },
@@ -87,19 +94,27 @@ export function createSharedUniforms(): SharedUniforms {
     uShadowTexel: { value: 1 / 2048 },
     uShadowSoft: { value: 1 },
     uShadowMaxWDot: { value: 1.0 },
+    uToWorld: { value: new Matrix4() },
+    uNight: { value: 0 },
+    uLanterns: { value: new Vector4(0, 1, 0, 0) },
     shadowsEnabled: false,
     block,
     pack() {
       const s = shared;
+      // How far the viewer has left the ground, from 2 to 6 units up. The air clears on the way.
+      const height = Math.asin(Math.max(-1, Math.min(1, s.uToWorld.value.elements[13])));
+      const aloft = MathUtils.smoothstep(height, 0.2, 0.6);
       const rgb = (out: Vector4, v: Vector3, w: number) => out.set(v.x, v.y, v.z, w);
       space.set(s.uK.value, s.uUnitScale.value, s.uTime.value, s.uFogInvDist.value);
-      rgb(light, s.uLightDir.value, s.uFogDensity.value);
-      rgb(sun, s.uSunColor.value, s.uHaze.value);
+      rgb(light, s.uLightDir.value, s.uFogDensity.value * (1 - 0.88 * aloft));
+      rgb(sun, s.uSunColor.value, s.uHaze.value * (1 - 0.8 * aloft));
       rgb(sky, s.uSkyLight.value, s.uShadowBias.value);
       rgb(ground, s.uGroundLight.value, s.uShadowStrength.value);
       rgb(horizon, s.uFogHorizon.value, s.uShadowTexel.value);
       rgb(zenith, s.uFogZenith.value, s.uShadowSoft.value);
       rgb(glow, s.uSunGlow.value, s.uShadowMaxWDot.value);
+      hour.set(s.uNight.value, aloft, 0, 0);
+      rgb(middle, s.uFogMiddle.value, 0);
     },
   };
 
@@ -108,6 +123,10 @@ export function createSharedUniforms(): SharedUniforms {
   for (const v of [space, light, sun, sky, ground, horizon, zenith, glow]) {
     block.add(new Uniform(v));
   }
+  block.add(new Uniform(shared.uToWorld.value));
+  block.add(new Uniform(hour));
+  block.add(new Uniform(middle));
+  block.add(new Uniform(shared.uLanterns.value));
   return shared;
 }
 
@@ -176,6 +195,10 @@ export interface HyperMaterialOptions {
   /** Authored units. Needs uv.y running 0 at the root to 1 at the tip; not applied in the shadow pass. */
   sway?: number;
   side?: Side;
+  emissive?: number;
+  emissiveNight?: number;
+  lawn?: boolean;
+  nightLift?: boolean;
 }
 
 export function hasSurface(opts: HyperMaterialOptions): boolean {
@@ -198,6 +221,9 @@ function build(
   const gridded = (opts.gridScale ?? 0) > 0;
   const sways = (opts.sway ?? 0) > 0;
   const surfaced = hasSurface(opts);
+  const emits = opts.emissive !== undefined || opts.emissiveNight !== undefined;
+  const lights = HM.K > 0;
+  const noisy = mottled || surfaced || lights || opts.lawn;
 
   const defines: Record<string, string> = {};
   if (hemisphere === 'top') defines.TOP_HEMISPHERE = '1';
@@ -210,7 +236,11 @@ function build(
   if (gridded) defines.USE_GRID = '1';
   if (mottled) defines.USE_MOTTLE = '1';
   if (surfaced) defines.USE_SURFACE = '1';
-  if (mottled || surfaced) {
+  if (emits) defines.USE_EMISSIVE = '1';
+  if (opts.lawn) defines.USE_LAWN = '1';
+  if (lights) defines.USE_LANTERNS = '1';
+  if (opts.nightLift && !opts.lawn) defines.USE_NIGHT_LIFT = '1';
+  if (noisy) {
     defines.USE_NOISE = '1';
     defines.NOISE_TEXEL = (1 / NOISE_SIZE).toFixed(8);
   }
@@ -241,7 +271,11 @@ function build(
     uniforms.uAlphaTest = { value: opts.alphaTest ?? 0.5 };
   }
   if (sways) uniforms.uSway = { value: opts.sway };
-  if (mottled || surfaced) uniforms.uNoise = { value: noiseTexture() };
+  if (emits) {
+    const day = opts.emissive ?? 1;
+    uniforms.uEmissive = { value: new Vector2(day, opts.emissiveNight ?? day) };
+  }
+  if (noisy) uniforms.uNoise = { value: noiseTexture() };
 
   const mat = new ShaderMaterial({
     glslVersion: GLSL3,

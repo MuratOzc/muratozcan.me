@@ -1,15 +1,12 @@
-import { onLangChange, t } from '../content/i18n';
-import { UI } from '../content/ui';
 import { isTouch } from '../device';
 
 /**
- * Fullscreen toggle.
+ * Fullscreen.
  *
- * Worth a button of its own on a phone: the browser's own chrome eats a strip
- * of a screen that is already short in landscape, and it is the only way to
- * get rid of it. The button hides itself where the API does not exist —
- * Safari on iPhone refuses fullscreen for anything that is not a <video>, and
- * a control that silently does nothing is worse than no control.
+ * Worth offering on a phone: the browser's own chrome eats a strip of a screen
+ * that is already short in landscape, and this is the only way to get rid of
+ * it. Not offered where the API does not exist: Safari on iPhone refuses
+ * fullscreen for anything that is not a <video>.
  */
 
 interface WebkitElement extends HTMLElement {
@@ -64,39 +61,33 @@ function applyOrientationLock(on: boolean): void {
   }
 }
 
-function isFullscreen(): boolean {
+export function isFullscreen(): boolean {
   return Boolean(doc.fullscreenElement ?? doc.webkitFullscreenElement);
 }
 
-export function attachFullscreenButton(): void {
-  const btn = document.getElementById('fullscreen-btn') as HTMLButtonElement;
-  if (!isFullscreenSupported()) return;
-  btn.hidden = false;
+interface EscLock {
+  lock?: (keys: string[]) => Promise<void>;
+  unlock?: () => void;
+}
+const keyboard = (navigator as unknown as { keyboard?: EscLock }).keyboard;
 
-  const enterIcon = btn.querySelector('.fs-enter') as SVGElement;
-  const exitIcon = btn.querySelector('.fs-exit') as SVGElement;
+let leaving = false;
 
-  const paint = () => {
+export function toggleFullscreen(): void {
+  leaving = isFullscreen();
+  const done = leaving ? exit!.call(doc) : request!.call(root);
+  void Promise.resolve(done).catch(() => {});
+}
+
+export function onFullscreenChange(fn: (on: boolean, unasked: boolean) => void): void {
+  const changed = () => {
     const on = isFullscreen();
-    enterIcon.style.display = on ? 'none' : '';
-    exitIcon.style.display = on ? '' : 'none';
-    btn.setAttribute('aria-label', t(on ? UI.exitFullscreen : UI.fullscreen));
+    applyOrientationLock(on);
+    if (on) void keyboard?.lock?.(['Escape']).catch(() => {});
+    else keyboard?.unlock?.();
+    fn(on, !on && !leaving);
+    leaving = false;
   };
-
-  btn.addEventListener('click', () => {
-    // Rejects when the gesture is not deemed user-activated, which is not
-    // something the viewer can act on and not worth an unhandled rejection.
-    void (isFullscreen() ? exit!.call(doc) : request!.call(root));
-  });
-
-  // Escape and the system gesture both leave fullscreen without touching the
-  // button, so the icon follows the document rather than the last click.
-  const onChange = () => {
-    paint();
-    applyOrientationLock(isFullscreen());
-  };
-  document.addEventListener('fullscreenchange', onChange);
-  document.addEventListener('webkitfullscreenchange', onChange);
-  onLangChange(paint);
-  paint();
+  const prefixed = 'webkitFullscreenElement' in doc && !('fullscreenElement' in doc);
+  doc.addEventListener(prefixed ? 'webkitfullscreenchange' : 'fullscreenchange', changed);
 }

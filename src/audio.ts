@@ -5,14 +5,35 @@ let master: GainNode | null = null;
 let hiss: AudioBuffer | null = null;
 let muted = false;
 
+const wake = new Set<(ctx: AudioContext, master: AudioNode) => void>();
+
+function settleState(): void {
+  if (!ctx) return;
+  if (muted || document.hidden) void ctx.suspend();
+  else void ctx.resume();
+}
+
 export function setMuted(value: boolean): void {
   muted = value;
   if (master) master.gain.value = value ? 0 : VOLUME;
+  settleState();
 }
+
+export function onAudioStart(fn: (ctx: AudioContext, master: AudioNode) => void): void {
+  if (ctx && master) fn(ctx, master);
+  else wake.add(fn);
+}
+
+for (const press of ['pointerup', 'keydown', 'touchend'] as const) {
+  addEventListener(press, (e) => {
+    if (e.isTrusted) output();
+  });
+}
+document.addEventListener('visibilitychange', settleState);
 
 // Browsers only start an audio context from a user gesture, so every sound has to be the answer to a press.
 function output(): { ctx: AudioContext; master: GainNode } | null {
-  if (muted) return null;
+  if (muted || document.hidden) return null;
   if (!ctx || !master) {
     const Ctor =
       window.AudioContext ??
@@ -25,6 +46,8 @@ function output(): { ctx: AudioContext; master: GainNode } | null {
     limiter.threshold.value = -14;
     limiter.ratio.value = 8;
     master.connect(limiter).connect(ctx.destination);
+    for (const fn of wake) fn(ctx, master);
+    wake.clear();
   }
   if (ctx.state === 'suspended') void ctx.resume();
   return { ctx, master };

@@ -56,7 +56,7 @@ const DEFS: StationDef[] = [
     title: L('Maths and Technology', 'Matematik ve Teknoloji'),
     object: L('Ever since I was in diapers', 'Biz bu işe beşikte başladık'),
     body: L(
-      'For as long as I can remember, maths and technology and I got along. My interst for both started before primary school. So when it came to picking a university course, mathematical engineering was the obvious road. Yıldız Technical University, 2018–2024.',
+      'For as long as I can remember, maths and technology and I got along. My interest for both started before primary school. So when it came to picking a university course, mathematical engineering was the obvious road. Yıldız Technical University, 2018–2024.',
       'Kendimi bildim bileli matematik ve teknolojiyle aram çok iyiydi. İkisini de ilkokuldan önce kurcalamaya başladım. Dolayısıyla üniversite tercihlerinde matematik mühendisliği benim için bariz yoldu. Yıldız Teknik Üniversitesi 2018-2024',
     ),
   },
